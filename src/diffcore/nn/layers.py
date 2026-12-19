@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from diffcore.nn.module import Module
+import math
+
+import numpy as np
+
+from diffcore.nn import init
+from diffcore.nn.module import Module, Parameter
 from diffcore.tensor import Tensor
 
 __all__ = ["Linear", "Dropout", "Flatten"]
@@ -14,11 +19,34 @@ class Linear(Module):
     (torch ``nn.Linear``, D16)."""
 
     def __init__(self, in_features: int, out_features: int, bias: bool = True) -> None:
-        raise NotImplementedError("Linear: implemented in step 2/3")
+        super().__init__()
+        if in_features < 0 or out_features < 0:
+            raise ValueError(
+                f"Linear sizes must be non-negative, got ({in_features}, {out_features})"
+            )
+        self.in_features = in_features
+        self.out_features = out_features
+        bound = 1.0 / math.sqrt(in_features) if in_features > 0 else 0.0
+        self.weight = Parameter(np.empty((out_features, in_features), dtype=np.float32))
+        init.uniform_(self.weight, -bound, bound)
+        if bias:
+            self.bias = Parameter(np.empty(out_features, dtype=np.float32))
+            init.uniform_(self.bias, -bound, bound)
+        else:
+            self.bias = None
 
     def forward(self, x: Tensor) -> Tensor:
         """Apply the affine map to the last dimension of ``x``."""
-        raise NotImplementedError("Linear.forward: implemented in step 2/3")
+        # Built from differentiable primitives; the bias add broadcasts over leading dims and
+        # its gradient is unbroadcast by Add (D10).
+        out = x @ self.weight.T
+        return out if self.bias is None else out + self.bias
+
+    def _extra_repr(self) -> str:
+        return (
+            f"in_features={self.in_features}, out_features={self.out_features}, "
+            f"bias={self.bias is not None}"
+        )
 
 
 class Dropout(Module):
