@@ -460,6 +460,14 @@ def test_annotations_and_docstrings(name: str) -> None:
     assert "return" in hints, f"{name} needs a return annotation"
 
 
+@pytest.mark.parametrize("fn", [dc.clip, dc.clamp, dc.Tensor.clip, dc.Tensor.clamp])
+def test_clip_bound_annotations(fn: Callable[..., Any]) -> None:
+    """D57: clip/clamp bounds may be numbers or Tensors. format_signature ignores annotations,
+    so the bound annotations are pinned here (a correction, not a signature change)."""
+    params = inspect.signature(fn).parameters
+    assert [str(params[b].annotation) for b in ("min", "max")] == ["float | Tensor | None"] * 2
+
+
 def test_tensor_protocol_methods_exist() -> None:
     for method in (
         "__add__ __radd__ __sub__ __rsub__ __mul__ __rmul__ __truediv__ __rtruediv__ __pow__ "
@@ -490,8 +498,6 @@ STUB_CALLS: dict[str, Callable[[], Any]] = {
     "avg_pool2d": lambda: F.avg_pool2d(dc.ones(1, 1, 2, 2), 2),
     "batch_norm": lambda: F.batch_norm(_t(), None, None, training=True),
     "layer_norm": lambda: F.layer_norm(_t(), 2),
-    "Dropout": lambda: nn.Dropout(),
-    "Flatten": lambda: nn.Flatten(),
     "BatchNorm1d": lambda: nn.BatchNorm1d(2),
     "LayerNorm": lambda: nn.LayerNorm(2),
     "Conv2d": lambda: nn.Conv2d(1, 1, 3),

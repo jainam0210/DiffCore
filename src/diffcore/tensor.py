@@ -376,11 +376,11 @@ class Tensor:
         """Elementwise absolute value; see :func:`diffcore.abs`."""
         return _ew.abs(self)
 
-    def clip(self, min: float | None = None, max: float | None = None) -> Tensor:
+    def clip(self, min: float | Tensor | None = None, max: float | Tensor | None = None) -> Tensor:
         """Clamp values into ``[min, max]``; see :func:`diffcore.clip`."""
         return _ew.clip(self, min, max)
 
-    def clamp(self, min: float | None = None, max: float | None = None) -> Tensor:
+    def clamp(self, min: float | Tensor | None = None, max: float | Tensor | None = None) -> Tensor:
         """Alias of :meth:`clip` (torch name)."""
         return _ew.clamp(self, min, max)
 
