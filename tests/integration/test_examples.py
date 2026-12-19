@@ -109,6 +109,8 @@ def test_multiclass_loss_decreases(monkeypatch) -> None:
         ("init_demo", []),
         ("mnist_mlp", ["--synthetic", "--epochs", "1"]),
         ("mnist_mlp", ["--synthetic", "--epochs", "1", "--sweep"]),
+        ("mnist_cnn", ["--synthetic", "--epochs", "1", "--limit", "256", "--no-mlp"]),
+        ("mnist_cnn", ["--synthetic", "--epochs", "1", "--limit", "256", "--sweep"]),
     ],
 )
 def test_example_runs_end_to_end(
@@ -127,11 +129,20 @@ def test_example_runs_end_to_end(
         assert all(s == 0 for s in result["zero"]["activation_std"])
         assert 0.5 < he[-1] / he[0] < 2.0  # He keeps the scale; too-small init collapses it
         assert small[-1] < 1e-6 * small[0]
-    if name == "mnist_mlp" and "--sweep" not in argv:
+    if name.startswith("mnist") and "--sweep" not in argv:
         assert result["identical_predictions_after_load"]
-        assert "test_accuracy" in result
+        assert "test_accuracy" in (result["cnn"] if name == "mnist_cnn" else result)
+        (record,) = records
+        logits = np.load(record.parent / "logits.npy", allow_pickle=False)
+        assert logits.shape == (1000, 10)  # the synthetic test split
+    if name == "mnist_cnn" and "--sweep" in argv:
+        assert set(result["val_accuracy"]) == {"0.001", "0.003"} and result["batch_size"] == 64
     if "--sweep" not in argv and "matplotlib" in sys.modules:  # no viz extra: no plots
-        assert list((outputs / "images").glob("*.png"))
+        # D60: development runs (here --synthetic) keep their plots in the run directory
+        where = records[0].parent if name.startswith("mnist") else outputs / "images"
+        assert list(where.glob("*.png"))
+        if name.startswith("mnist"):
+            assert not (outputs / "images").exists()
 
 
 def test_mnist_mlp_skip_test_never_loads_test_split(outputs: Path, monkeypatch) -> None:
@@ -141,6 +152,30 @@ def test_mnist_mlp_skip_test_never_loads_test_split(outputs: Path, monkeypatch) 
     monkeypatch.setattr(
         mnist_mlp, "load_split", lambda s, *a, **k: loaded.append(s) or real(s, *a, **k)
     )
-    result = mnist_mlp.main(["--synthetic", "--epochs", "1", "--skip-test"])
+    result = mnist_mlp.main(["--synthetic", "--epochs", "1", "--skip-test", "--limit", "500"])
     assert loaded == ["train", "val"]
     assert "test_accuracy" not in result
+    assert result["logits_split"] == "val" and result["identical_predictions_after_load"]
+
+
+def test_mnist_cnn_skip_test_never_loads_test_split(outputs: Path, monkeypatch) -> None:
+    mnist_cnn = _import("examples", "mnist_cnn", monkeypatch)
+    loaded = []
+    real = mnist_cnn.load_split
+    monkeypatch.setattr(
+        mnist_cnn, "load_split", lambda s, *a, **k: loaded.append(s) or real(s, *a, **k)
+    )
+    argv = ["--synthetic", "--epochs", "1", "--skip-test", "--limit", "256", "--no-mlp"]
+    result = mnist_cnn.main(argv)
+    assert loaded == ["train", "val"]
+    assert "test_accuracy" not in result["cnn"] and result["logits_split"] == "val"
+
+
+def test_limit_keeps_the_first_training_images(monkeypatch) -> None:
+    mnist_mlp = _import("examples", "mnist_mlp", monkeypatch)
+    data = {"train": (np.arange(10), np.arange(10)), "val": (np.arange(3), np.arange(3))}
+    limited = mnist_mlp.limit_train(data, 4)
+    np.testing.assert_array_equal(limited["train"][0], np.arange(4))
+    assert limited["val"] is data["val"] and mnist_mlp.limit_train(data, None) is data
+    with pytest.raises(SystemExit, match="--limit"):
+        mnist_mlp.limit_train(data, 0)

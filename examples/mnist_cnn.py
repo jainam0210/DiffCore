@@ -8,21 +8,25 @@ Model::
 
 It uses the training loop, validation pass, sweep and data loading of ``mnist_mlp.py``, with
 images kept as ``(N, 1, 28, 28)``. To compare against the MLP on the same machine, the script
-then trains the ``mnist_mlp.py`` model for the same number of epochs on the same data and
-reports, for both, the parameter count, mean training time per epoch and final validation
-accuracy. The test split is evaluated once, for the CNN, at the end.
+then trains the ``mnist_mlp.py`` model on the same data with the same epochs, learning rate and
+batch size, and reports, for both, the parameter count, mean training time per epoch and final
+validation accuracy. The test split is evaluated once, for the CNN, at the end. The model is then
+saved, reloaded into a freshly built model and checked for identical predictions, as in
+``mnist_mlp.py``.
 
-Hyperparameters: ``--sweep`` chooses them on the validation split exactly as in
-``mnist_mlp.py``. The defaults below are provisional (the MLP's learning rate and a short run)
-until that sweep has been run with the merged convolution layers.
+Hyperparameters: ``--sweep`` trains every learning rate in ``SWEEP_LRS`` with batch ``BATCH``
+for ``--epochs`` epochs and reports validation accuracy per epoch; it never loads the test split.
+The defaults below are its choice (see ``LR`` and ``EPOCHS``, which name the sweep record).
 
-``--train-subset N`` trains on the first N training images only (quick checks). ``--synthetic``
-uses ``synthetic.make_fake_digits`` instead of MNIST.
+``--limit N`` trains on the first N training images only (development runs). ``--skip-test``
+never touches the test split. ``--synthetic`` uses ``synthetic.make_fake_digits`` instead of
+MNIST (D59).
 
-Writes ``docs/images/mnist_cnn_loss.png`` and ``runs/mnist_cnn/<UTC timestamp>/``
-(``record.json``, ``model.npz``).
+Writes ``runs/mnist_cnn/<UTC timestamp>/`` (``record.json``, ``model.npz``, ``logits.npy``) and
+``mnist_cnn_loss.png``: into ``docs/images/`` for a full run, into the run directory for a
+development run (``--limit``, ``--skip-test`` or ``--synthetic``).
 
-Run: ``python examples/mnist_cnn.py [--epochs N] [--lr LR] [--sweep] [--skip-test]``
+Run: ``python examples/mnist_cnn.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]``
 """
 
 from __future__ import annotations
@@ -33,12 +37,16 @@ import time
 
 import numpy as np
 from _common import pyplot, run_dir, save_figure
-from mnist_mlp import BATCH, load_split, logits, sweep, train
 from mnist_mlp import build as build_mlp
+from mnist_mlp import limit_train, load_split, logits, sweep, train
 
 from diffcore import nn, training
 
-LR, EPOCHS = 1e-3, 3  # provisional: rerun --sweep on the validation split after lane A merges
+# Chosen by `--sweep --epochs 5` on the validation split (seed 0, batch 64, lr in SWEEP_LRS): the
+# highest validation accuracy, 0.9886, was lr 3e-3 after epoch 5 (runs/mnist_cnn_sweep/
+# 20261219T200529Z). Epoch 5 is the sweep's upper bound, so longer training was not explored.
+LR, EPOCHS, BATCH = 3e-3, 5, 64
+SWEEP_LRS = (1e-3, 3e-3)
 
 
 def build() -> nn.Sequential:
@@ -63,34 +71,34 @@ def main(argv: list[str] | None = None) -> dict:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
     parser.add_argument("--synthetic", action="store_true", help="fake digits, no download")
-    parser.add_argument("--train-subset", type=int, default=None, help="first N train images")
+    parser.add_argument("--limit", type=int, default=None, help="first N training images only")
     parser.add_argument("--sweep", action="store_true", help="choose lr/epochs on val only")
     parser.add_argument("--skip-test", action="store_true", help="never touch the test split")
     parser.add_argument("--no-mlp", action="store_true", help="skip the MLP comparison run")
     args = parser.parse_args(argv)
 
-    images = {s: load_split(s, args.synthetic, args.root, flatten=False) for s in ("train", "val")}
-    if args.train_subset is not None:
-        x, y = images["train"]
-        images["train"] = (x[: args.train_subset], y[: args.train_subset])
+    images = limit_train(
+        {s: load_split(s, args.synthetic, args.root, flatten=False) for s in ("train", "val")},
+        args.limit,
+    )
     source = "synthetic fake digits" if args.synthetic else "MNIST"
     print(f"{source}: train {images['train'][0].shape}, val {images['val'][0].shape}")
 
     if args.sweep:
-        result = sweep(images, args.epochs, args.seed, build_fn=build)
+        result = sweep(images, args.epochs, args.seed, build, SWEEP_LRS, BATCH)
         out = run_dir("mnist_cnn_sweep")
-        result.update(epochs=args.epochs, seed=args.seed, data=source, subset=args.train_subset)
+        result.update(epochs=args.epochs, seed=args.seed, data=source, limit=args.limit)
         (out / "sweep.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(f"sweep record: {out / 'sweep.json'}")
         return result
 
     print("--- CNN")
     start = time.perf_counter()
-    model, history = train(images, args.lr, args.epochs, args.seed, build_fn=build)
+    model, history = train(images, args.lr, args.epochs, args.seed, build, BATCH)
     total_time = time.perf_counter() - start
     results: dict = {
         "data": source,
-        "train_subset": args.train_subset,
+        "limit": args.limit,
         "cnn": {
             "num_parameters": model.num_parameters(),
             "mean_epoch_time_s": float(np.mean(history.epoch_time)),
@@ -100,9 +108,9 @@ def main(argv: list[str] | None = None) -> dict:
     }
 
     if not args.no_mlp:
-        print("--- MLP from mnist_mlp.py, same data, epochs and learning rate")
+        print("--- MLP from mnist_mlp.py, same data, epochs, learning rate and batch size")
         flat = {s: (x.reshape(len(x), -1), y) for s, (x, y) in images.items()}
-        mlp, mlp_history = train(flat, args.lr, args.epochs, args.seed, build_fn=build_mlp)
+        mlp, mlp_history = train(flat, args.lr, args.epochs, args.seed, build_mlp, BATCH)
         results["mlp"] = {
             "num_parameters": mlp.num_parameters(),
             "mean_epoch_time_s": float(np.mean(mlp_history.epoch_time)),
@@ -119,13 +127,27 @@ def main(argv: list[str] | None = None) -> dict:
             )
 
     out = run_dir("mnist_cnn")
+    split = "val" if args.skip_test else "test"
+    x_eval, y_eval = (
+        images["val"]
+        if args.skip_test
+        else load_split("test", args.synthetic, args.root, flatten=False)
+    )
+    reference = logits(model, x_eval)
     if not args.skip_test:
-        x_test, y_test = load_split("test", args.synthetic, args.root, flatten=False)
-        acc = float(np.mean(logits(model, x_test).argmax(axis=1) == y_test))
+        acc = float(np.mean(reference.argmax(axis=1) == y_eval))
         results["cnn"]["test_accuracy"] = acc
         print(f"CNN test accuracy (evaluated once): {acc:.4f}")
     model.save(out / "model.npz")
+    np.save(out / "logits.npy", reference, allow_pickle=False)
+    restored = build()
+    restored.load(out / "model.npz")
+    same = bool(np.array_equal(reference, logits(restored, x_eval)))
+    results["identical_predictions_after_load"] = same
+    results["logits_split"] = split
+    print(f"saved {out / 'model.npz'}; reloaded model gives identical {split} logits: {same}")
 
+    plot_dir = out if (args.limit is not None or args.skip_test or args.synthetic) else None
     plt = pyplot()
     if plt is not None:
         epochs = np.arange(1, len(history.train_loss) + 1)
@@ -136,7 +158,7 @@ def main(argv: list[str] | None = None) -> dict:
             ax.plot(epochs, mlp_history.val_loss, "--", marker="o", label="MLP val loss")
         ax.set(xlabel="epoch", ylabel="cross-entropy", title=f"CNN on {source}", xticks=epochs)
         ax.legend()
-        save_figure(fig, "mnist_cnn_loss.png")
+        save_figure(fig, "mnist_cnn_loss.png", plot_dir)
 
     training.run_record(
         out / "record.json",
@@ -146,7 +168,7 @@ def main(argv: list[str] | None = None) -> dict:
             "epochs": args.epochs,
             "batch_size": BATCH,
             "optimizer": "Adam",
-            "train_subset": args.train_subset,
+            "limit": args.limit,
         },
         seed=args.seed,
         init_scheme="torch default (Conv2d and Linear)",

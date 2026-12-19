@@ -1,7 +1,9 @@
 """Small helpers shared by the examples: output locations, optional plotting, run directories.
 
-Every example writes its plots to ``docs/images/`` and its run record (plus any saved model) to
-``runs/<example>/<UTC timestamp>/`` (``runs/`` is gitignored). Plotting needs matplotlib (the
+Every example writes its run record (plus any saved model) to ``runs/<example>/<UTC timestamp>/``
+(``runs/`` is gitignored, D60) and its plots to ``docs/images/``; development runs of the MNIST
+examples (``--limit``, ``--skip-test``, ``--synthetic``) put their plots in the run directory
+instead, so only full runs produce the figures the docs quote. Plotting needs matplotlib (the
 ``viz`` extra); without it the examples still train and report, and only skip the figures.
 """
 
@@ -39,12 +41,14 @@ def pyplot() -> Any | None:
     return plt
 
 
-def save_figure(fig: Any, filename: str) -> Path:
-    """Save ``fig`` as ``docs/images/<filename>``, close it and return the path."""
+def save_figure(fig: Any, filename: str, folder: Path | None = None) -> Path:
+    """Save ``fig`` as ``<folder>/<filename>`` (default ``docs/images/``), close it and return the
+    path."""
     import matplotlib.pyplot as plt
 
-    IMAGES.mkdir(parents=True, exist_ok=True)
-    path = IMAGES / filename
+    folder = IMAGES if folder is None else folder
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / filename
     fig.savefig(path, dpi=120, bbox_inches="tight", metadata={"Software": None})
     plt.close(fig)
     print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")

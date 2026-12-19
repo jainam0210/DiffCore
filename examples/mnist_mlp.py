@@ -12,16 +12,20 @@ do the same, see ``multiclass.py``). Each epoch it evaluates on the validation s
 
 Hyperparameters come from ``--sweep``, which trains every learning rate in ``SWEEP_LRS`` for
 ``--epochs`` epochs and reports validation accuracy per epoch; it never loads the test split.
-The defaults below are its choice (see ``LR`` and ``EPOCHS``). ``--skip-test`` trains and
-validates without touching the test split.
+The defaults below are its choice (see ``LR`` and ``EPOCHS``, which name the sweep record).
+``--skip-test`` trains and validates without touching the test split; the save/reload check and
+the single-image demo then use the validation split. ``--limit N`` trains on the first N
+training images only (development runs; validation always uses all 5,000 images).
 
 ``--synthetic`` replaces MNIST with ``synthetic.make_fake_digits`` for offline use; the loader
-never substitutes fake data on its own.
+never substitutes fake data on its own (D59).
 
-Writes ``docs/images/mnist_mlp_loss.png``, ``docs/images/mnist_mlp_predictions.png`` and
-``runs/mnist_mlp/<UTC timestamp>/`` (``record.json``, ``model.npz``).
+Writes ``runs/mnist_mlp/<UTC timestamp>/`` (``record.json``, ``model.npz`` and ``logits.npy``,
+the logits the save/reload check compared, so a fresh process can repeat it) and the plots
+``mnist_mlp_loss.png`` and ``mnist_mlp_predictions.png``: into ``docs/images/`` for a full run,
+into the run directory for a development run (``--limit``, ``--skip-test`` or ``--synthetic``).
 
-Run: ``python examples/mnist_mlp.py [--epochs N] [--lr LR] [--sweep] [--skip-test]``
+Run: ``python examples/mnist_mlp.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]``
 """
 
 from __future__ import annotations
@@ -64,12 +68,23 @@ def load_split(
     return load_mnist(split, root=root, flatten=flatten)
 
 
+def limit_train(data: dict, limit: int | None) -> dict:
+    """Keep only the first ``limit`` training images (``None`` keeps all)."""
+    if limit is None:
+        return data
+    if limit < 1:
+        raise SystemExit(f"--limit must be positive, got {limit}")
+    x, y = data["train"]
+    return {**data, "train": (x[:limit], y[:limit])}
+
+
 def train(
     data: dict[str, tuple[np.ndarray, np.ndarray]],
     lr: float,
     epochs: int,
     seed: int,
     build_fn: Callable[[], nn.Module] = build,
+    batch_size: int = BATCH,
 ) -> tuple[nn.Module, training.History]:
     """The SPEC 2 loop plus a validation pass per epoch; returns the model and its history.
     ``epoch_time`` holds the training time of each epoch, validation excluded."""
@@ -77,7 +92,9 @@ def train(
     model = build_fn()
     optimizer = optim.Adam(model.parameters(), lr=lr)
     criterion = nn.CrossEntropyLoss()
-    loader = DataLoader(TensorDataset(*data["train"]), batch_size=BATCH, shuffle=True, seed=seed)
+    loader = DataLoader(
+        TensorDataset(*data["train"]), batch_size=batch_size, shuffle=True, seed=seed
+    )
     val_loader = DataLoader(TensorDataset(*data["val"]), batch_size=1000)
     history = training.History(metrics={"val_accuracy": []})
     for epoch in range(1, epochs + 1):
@@ -110,13 +127,20 @@ def logits(model: nn.Module, x: np.ndarray) -> np.ndarray:
         return model(dc.tensor(x)).data
 
 
-def sweep(data: dict, epochs: int, seed: int, build_fn: Callable[[], nn.Module] = build) -> dict:
-    """Validation accuracy per epoch for every learning rate in ``SWEEP_LRS``; the test split
-    is never loaded."""
+def sweep(
+    data: dict,
+    epochs: int,
+    seed: int,
+    build_fn: Callable[[], nn.Module] = build,
+    lrs: tuple[float, ...] = SWEEP_LRS,
+    batch_size: int = BATCH,
+) -> dict:
+    """Validation accuracy per epoch for every learning rate in ``lrs``; the test split is never
+    loaded. The best (lr, epochs) pair is the highest validation accuracy over all epochs."""
     table = {}
-    for lr in SWEEP_LRS:
+    for lr in lrs:
         print(f"--- lr {lr:g}")
-        _, history = train(data, lr, epochs, seed, build_fn)
+        _, history = train(data, lr, epochs, seed, build_fn, batch_size)
         table[f"{lr:g}"] = history.metrics["val_accuracy"]
     best_lr, best_epoch, best_acc = max(
         ((lr, e + 1, acc) for lr, accs in table.items() for e, acc in enumerate(accs)),
@@ -126,7 +150,11 @@ def sweep(data: dict, epochs: int, seed: int, build_fn: Callable[[], nn.Module] 
     for lr, accs in table.items():
         print(f"  lr {lr:>6}: " + " ".join(f"{a:.4f}" for a in accs))
     print(f"best: lr {best_lr}, {best_epoch} epochs, val accuracy {best_acc:.4f}")
-    return {"val_accuracy": table, "best": {"lr": best_lr, "epochs": best_epoch, "acc": best_acc}}
+    return {
+        "val_accuracy": table,
+        "best": {"lr": best_lr, "epochs": best_epoch, "acc": best_acc},
+        "batch_size": batch_size,
+    }
 
 
 def main(argv: list[str] | None = None) -> dict:
@@ -136,17 +164,20 @@ def main(argv: list[str] | None = None) -> dict:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
     parser.add_argument("--synthetic", action="store_true", help="fake digits, no download")
+    parser.add_argument("--limit", type=int, default=None, help="first N training images only")
     parser.add_argument("--sweep", action="store_true", help="choose lr/epochs on val only")
     parser.add_argument("--skip-test", action="store_true", help="never touch the test split")
     args = parser.parse_args(argv)
 
-    data = {s: load_split(s, args.synthetic, args.root) for s in ("train", "val")}
+    data = limit_train(
+        {s: load_split(s, args.synthetic, args.root) for s in ("train", "val")}, args.limit
+    )
     source = "synthetic fake digits" if args.synthetic else "MNIST"
     print(f"{source}: train {data['train'][0].shape}, val {data['val'][0].shape}")
     if args.sweep:
         result = sweep(data, args.epochs, args.seed)
         out = run_dir("mnist_mlp_sweep")
-        result.update(epochs=args.epochs, seed=args.seed, batch_size=BATCH, data=source)
+        result.update(epochs=args.epochs, seed=args.seed, data=source, limit=args.limit)
         (out / "sweep.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(f"sweep record: {out / 'sweep.json'}")
         return result
@@ -156,6 +187,7 @@ def main(argv: list[str] | None = None) -> dict:
     total_time = time.perf_counter() - start
     results: dict = {
         "data": source,
+        "limit": args.limit,
         "val_accuracy": history.metrics["val_accuracy"][-1],
         "mean_epoch_time_s": float(np.mean(history.epoch_time)),
         "total_time_s": total_time,
@@ -175,8 +207,11 @@ def main(argv: list[str] | None = None) -> dict:
     model.save(out / "model.npz")
     restored = build()
     restored.load(out / "model.npz")
-    same = bool(np.array_equal(logits(model, x_eval), logits(restored, x_eval)))
+    reference = logits(model, x_eval)
+    np.save(out / "logits.npy", reference, allow_pickle=False)
+    same = bool(np.array_equal(reference, logits(restored, x_eval)))
     results["identical_predictions_after_load"] = same
+    results["logits_split"] = split
     print(f"saved {out / 'model.npz'}; reloaded model gives identical {split} logits: {same}")
 
     shown = []
@@ -190,6 +225,7 @@ def main(argv: list[str] | None = None) -> dict:
         print(f"{split} image {i}: predicted {pred} (p = {probs[pred]:.3f}), label {y_eval[i]}")
     results["single_predictions"] = shown
 
+    plot_dir = out if (args.limit is not None or args.skip_test or args.synthetic) else None
     plt = pyplot()
     if plt is not None:
         epochs = np.arange(1, len(history.train_loss) + 1)
@@ -203,7 +239,7 @@ def main(argv: list[str] | None = None) -> dict:
         lines = ax.get_legend_handles_labels()
         extra = acc_ax.get_legend_handles_labels()
         ax.legend(lines[0] + extra[0], lines[1] + extra[1], loc="center right")
-        save_figure(fig, "mnist_mlp_loss.png")
+        save_figure(fig, "mnist_mlp_loss.png", plot_dir)
 
         fig, axes = plt.subplots(1, N_SHOWN, figsize=(1.6 * N_SHOWN, 2.2))
         for ax, item in zip(axes, shown, strict=True):
@@ -216,7 +252,7 @@ def main(argv: list[str] | None = None) -> dict:
                 color="black" if ok else "red",
             )
             ax.axis("off")
-        save_figure(fig, "mnist_mlp_predictions.png")
+        save_figure(fig, "mnist_mlp_predictions.png", plot_dir)
 
     training.run_record(
         out / "record.json",
@@ -227,6 +263,7 @@ def main(argv: list[str] | None = None) -> dict:
             "batch_size": BATCH,
             "optimizer": "Adam",
             "loss": "CrossEntropyLoss",
+            "limit": args.limit,
         },
         seed=args.seed,
         init_scheme="torch default U(-1/sqrt(in), 1/sqrt(in))",
