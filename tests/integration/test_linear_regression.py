@@ -5,15 +5,11 @@ within 0.05 of the truth."""
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 import diffcore as dc
 from diffcore import metrics, nn, optim, training
 from diffcore.data import DataLoader, TensorDataset, synthetic
 
-PENDING_A = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="pending lane A: F.mse_loss is a stub"
-)
 TRUE_W, TRUE_B = (3.0, -2.0), 0.5
 
 
@@ -71,7 +67,6 @@ def test_linear_regression_save_load_predicts_identically(tmp_path: Path) -> Non
     np.testing.assert_array_equal(model(x).data, restored(x).data)
 
 
-@PENDING_A
 def test_linear_regression_with_mse_loss_module() -> None:
     model, history = _train(nn.MSELoss())
     _check(model, history)

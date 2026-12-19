@@ -8,9 +8,6 @@ import diffcore as dc
 from diffcore import functional as F
 from diffcore import nn
 
-PENDING_A = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="pending lane A: functional loss is a stub"
-)
 W = dc.tensor([0.5, 2.0])
 
 CASES = [
@@ -82,13 +79,11 @@ def test_defaults_repr_and_no_state() -> None:
     assert loss.weight is W
 
 
-@PENDING_A
 def test_mse_loss_module_value() -> None:
     out = nn.MSELoss()(dc.tensor([1.0, 3.0]), dc.tensor([0.0, 0.0]))
     np.testing.assert_allclose(out.item(), 5.0)
 
 
-@PENDING_A
 def test_cross_entropy_module_value() -> None:
     logits = dc.tensor([[0.0, 0.0]], dtype=dc.float64)
     out = nn.CrossEntropyLoss()(logits, dc.tensor([1]))
