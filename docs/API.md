@@ -47,11 +47,12 @@ binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
 
 **Built:** `Module` (`forward __call__ register_buffer parameters named_parameters buffers named_buffers
 children modules train eval zero_grad state_dict load_state_dict num_parameters save load`), `Parameter`,
-`Sequential`, `ModuleList`, `Linear`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax`, `LogSoftmax`,
-`MSELoss`, `L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`, `NLLLoss`.
+`Sequential`, `ModuleList`, `Linear`, `Dropout`, `Flatten`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`,
+`Softmax`, `LogSoftmax`, `MSELoss`, `L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`,
+`NLLLoss`.
 `nn.init`: `calculate_gain uniform_ normal_ constant_ zeros_ ones_ xavier_uniform_ xavier_normal_
 kaiming_uniform_ kaiming_normal_`.
-**Stub:** `Dropout`, `Flatten`, `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
+**Stub:** `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
 
 ## `diffcore.optim` (Built)
 

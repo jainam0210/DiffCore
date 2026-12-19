@@ -1,7 +1,5 @@
 """nn layers, activation modules, loss modules and a full training step vs PyTorch, with copied
-weights and identical inputs (D27). Tests that need a functional op still stubbed on this branch
-are marked PENDING_A: they xfail with NotImplementedError and turn into strict XPASS failures, so
-the marker must be removed, once lane A's functional ops land."""
+weights and identical inputs (D27)."""
 
 import numpy as np
 import pytest
@@ -14,9 +12,6 @@ torch = pytest.importorskip("torch")
 
 pytestmark = pytest.mark.reference
 
-PENDING_A = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="pending lane A: functional op is a stub"
-)
 TOL = {np.float64: FLOAT64_TOL, np.float32: FLOAT32_TOL}
 RNG = np.random.default_rng(1234)
 
@@ -104,6 +99,14 @@ def test_state_dict_and_parameter_names_match_torch() -> None:
     assert [n for n, _ in net.named_parameters()] == [n for n, _ in t_net.named_parameters()]
     assert list(net.state_dict()) == list(t_net.state_dict())
     assert net.num_parameters() == sum(p.numel() for p in t_net.parameters())
+    # D46: load_state_dict returns (missing_keys, unexpected_keys) in torch's order
+    partial = {k: v for k, v in net.state_dict().items() if not k.startswith("heads.")}
+    t_partial = {k: v for k, v in t_net.state_dict().items() if not k.startswith("heads.")}
+    partial["extra"], t_partial["extra"] = np.zeros(1), torch.zeros(1)
+    assert net.load_state_dict(partial, strict=False) == tuple(
+        t_net.load_state_dict(t_partial, strict=False)
+    )
+    assert net.load_state_dict(net.state_dict()) == tuple(t_net.load_state_dict(t_net.state_dict()))
 
 
 def test_mlp_forward_backward_matches_torch(dtype: type) -> None:
@@ -158,13 +161,57 @@ ACTIVATIONS = {
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(name, marks=() if name == "relu" else PENDING_A) for name in sorted(ACTIVATIONS)],
+    sorted(ACTIVATIONS),
 )
 def test_activation_module_matches_torch(name: str, dtype: type, compare) -> None:
     make, t_make = ACTIVATIONS[name]
     # Inputs away from 0, the kink of relu/leaky_relu.
     x = RNG.uniform(0.1, 2.0, (3, 4)) * RNG.choice([-1.0, 1.0], (3, 4))
     compare(make(), t_make(), [x], dtype)
+
+
+# ------------------------------------------------------------------ Flatten and Dropout
+@pytest.mark.parametrize("args", [(), (0,), (1, 2), (2, -1), (-2,), (0, -1)], ids=str)
+def test_flatten_module_matches_torch(args: tuple, dtype: type, compare) -> None:
+    x = RNG.standard_normal((2, 3, 4, 5))
+    compare(nn.Flatten(*args), torch.nn.Flatten(*args), [x], dtype)
+
+
+@pytest.mark.parametrize("p", [0.0, 0.3, 1.0])
+def test_dropout_module_in_eval_mode_matches_torch(p: float, dtype: type, compare) -> None:
+    """Eval mode is deterministic in both frameworks (identity), so values and gradients match."""
+    x = RNG.standard_normal((4, 5))
+    compare(nn.Dropout(p).eval(), torch.nn.Dropout(p).eval(), [x], dtype)
+
+
+@pytest.mark.parametrize("p", [0.0, 1.0])
+def test_dropout_module_deterministic_training_cases_match_torch(
+    p: float, dtype: type, compare
+) -> None:
+    """In training only p = 0 (identity) and p = 1 (zeros) avoid the random mask (D21)."""
+    x = RNG.standard_normal((4, 5))
+    compare(nn.Dropout(p).train(), torch.nn.Dropout(p).train(), [x], dtype)
+
+
+def test_flatten_linear_dropout_pipeline_eval_matches_torch(dtype: type) -> None:
+    """Flatten -> Linear -> Dropout (eval) with copied weights: values and every gradient."""
+    model = as_dtype(nn.Sequential(nn.Flatten(), nn.Linear(12, 3), nn.Dropout(0.5)), dtype).eval()
+    t_model = torch.nn.Sequential(
+        torch.nn.Flatten(), torch.nn.Linear(12, 3), torch.nn.Dropout(0.5)
+    ).to(torch_dtype(dtype))
+    t_model.eval()
+    torch_copy(model, t_model)
+    x_np = RNG.standard_normal((2, 3, 4)).astype(dtype)
+    x, tx = dc.tensor(x_np, requires_grad=True), torch.tensor(x_np, requires_grad=True)
+    out, t_out = model(x), t_model(tx)
+    assert_close(out, t_out.detach(), **TOL[dtype])
+    upstream = RNG.standard_normal(out.shape).astype(dtype)
+    out.backward(upstream)
+    t_out.backward(torch.from_numpy(upstream))
+    assert_close(x.grad, tx.grad, **TOL[dtype])
+    t_params = dict(t_model.named_parameters())
+    for name, param in model.named_parameters():
+        assert_close(param.grad, t_params[name].grad, **TOL[dtype])
 
 
 # ------------------------------------------------------------------ loss modules
@@ -214,7 +261,6 @@ def _loss_inputs(name: str, dtype: type) -> tuple[np.ndarray, np.ndarray]:
     return RNG.standard_normal((n, c)), np.array([0, 2, 1, 2])
 
 
-@PENDING_A
 @pytest.mark.parametrize("reduction", ["mean", "sum", "none"])
 @pytest.mark.parametrize("name", sorted(LOSSES))
 def test_loss_module_matches_torch(name: str, reduction: str, dtype: type) -> None:

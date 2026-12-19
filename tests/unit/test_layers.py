@@ -1,5 +1,5 @@
-"""Linear and the activation modules (D16). Activation modules are thin wrappers over
-``functional``. A spy checks the delegation now; numerics are in tests/reference."""
+"""Linear, Dropout, Flatten and the activation modules (D16). Activation, Dropout and Flatten
+modules are thin wrappers over ``functional``; numerics against torch are in tests/reference."""
 
 import math
 
@@ -122,3 +122,102 @@ def test_activation_reprs() -> None:
 def test_activations_have_no_parameters() -> None:
     for mod in (nn.ReLU(), nn.LeakyReLU(), nn.Sigmoid(), nn.Tanh(), nn.Softmax(1)):
         assert mod.num_parameters() == 0 and mod.state_dict() == {}
+
+
+# ----------------------------------------------------------------------- Dropout (D16, D21)
+def _dropout_grad(mod: nn.Dropout, x: dc.Tensor) -> tuple[np.ndarray, np.ndarray]:
+    out = mod(x)
+    out.backward(np.ones(out.shape, out.dtype))
+    assert x.grad is not None
+    return out.data, x.grad
+
+
+@pytest.mark.parametrize("p", [0.2, 0.5, 0.9])
+def test_dropout_train_mask_scaling(p: float) -> None:
+    """Survivors are scaled by 1/(1-p), dropped entries are 0, and the gradient is the same
+    mask times 1/(1-p) (inverted dropout)."""
+    dc.manual_seed(0)
+    x = dc.tensor(np.linspace(1.0, 2.0, 4000).reshape(40, 100), requires_grad=True)
+    out, grad = _dropout_grad(nn.Dropout(p), x)
+    kept = out != 0
+    np.testing.assert_allclose(out[kept], x.data[kept] / (1 - p), rtol=1e-12)
+    np.testing.assert_allclose(grad, kept / (1 - p), rtol=1e-12)
+    assert abs(kept.mean() - (1 - p)) < 0.05  # 4000 Bernoulli draws: sd of the mean < 0.008
+
+
+def test_dropout_mask_comes_from_the_global_generator() -> None:
+    x = dc.ones(10, 10)
+    dc.manual_seed(3)
+    a = nn.Dropout(0.5)(x).data
+    dc.manual_seed(3)
+    b = nn.Dropout(0.5)(x).data
+    np.testing.assert_array_equal(a, b)
+
+
+def test_dropout_eval_is_identity() -> None:
+    mod = nn.Dropout(0.7).eval()
+    x = dc.randn(3, 4, requires_grad=True)
+    assert mod(x) is x  # F.dropout returns x itself when not training (D48)
+    mod.train()
+    assert mod(x) is not x
+
+
+def test_dropout_train_eval_follow_the_parent() -> None:
+    model = nn.Sequential(nn.Linear(4, 4), nn.Dropout(0.5))
+    model.eval()
+    assert not model[1].training
+    x = dc.randn(2, 4)
+    np.testing.assert_array_equal(model(x).data, model[0](x).data)
+    model.train()
+    assert model[1].training
+
+
+def test_dropout_p_zero_is_identity_in_training() -> None:
+    x = dc.randn(3, 4, requires_grad=True)
+    assert nn.Dropout(0.0)(x) is x
+
+
+def test_dropout_p_one_gives_zeros_and_zero_gradient() -> None:
+    x = dc.randn(3, 4, dtype=dc.float64, requires_grad=True)
+    out, grad = _dropout_grad(nn.Dropout(1.0), x)
+    np.testing.assert_array_equal(out, np.zeros((3, 4)))
+    np.testing.assert_array_equal(grad, np.zeros((3, 4)))
+
+
+@pytest.mark.parametrize("p", [-0.1, 1.5])
+def test_dropout_rejects_bad_probability_at_construction(p: float) -> None:
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        nn.Dropout(p)
+
+
+def test_dropout_repr_and_no_parameters() -> None:
+    mod = nn.Dropout(0.25)
+    assert repr(mod) == "Dropout(p=0.25)" and mod.p == 0.25
+    assert repr(nn.Dropout()) == "Dropout(p=0.5)"
+    assert mod.num_parameters() == 0 and mod.state_dict() == {}
+
+
+# ----------------------------------------------------------------------- Flatten (D16, D35)
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ((), (2, 60)),
+        ((0,), (120,)),
+        ((1, 2), (2, 12, 5)),
+        ((2, -1), (2, 3, 20)),
+        ((-2,), (2, 3, 20)),
+    ],
+)
+def test_flatten_shapes(args: tuple, expected: tuple[int, ...]) -> None:
+    x = dc.randn(2, 3, 4, 5, requires_grad=True)
+    out = nn.Flatten(*args)(x)
+    assert out.shape == expected
+    np.testing.assert_array_equal(out.data, x.data.reshape(expected))
+    out.backward(np.arange(out.size, dtype=np.float32).reshape(expected))
+    np.testing.assert_array_equal(x.grad, np.arange(x.size, dtype=np.float32).reshape(x.shape))
+
+
+def test_flatten_repr_and_no_parameters() -> None:
+    assert repr(nn.Flatten()) == "Flatten(start_dim=1, end_dim=-1)"
+    assert repr(nn.Flatten(0, 2)) == "Flatten(start_dim=0, end_dim=2)"
+    assert nn.Flatten().num_parameters() == 0

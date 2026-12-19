@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 
+from diffcore import functional as F
 from diffcore.nn import init
 from diffcore.nn.module import Module, Parameter
 from diffcore.tensor import Tensor
@@ -54,11 +55,17 @@ class Dropout(Module):
     handled (torch ``nn.Dropout``, D16)."""
 
     def __init__(self, p: float = 0.5) -> None:
-        raise NotImplementedError("Dropout: implemented in step 2/3")
+        super().__init__()
+        if not 0.0 <= p <= 1.0:  # torch raises at construction, not at the first forward
+            raise ValueError(f"dropout probability has to be between 0 and 1, but got {p}")
+        self.p = p
 
     def forward(self, x: Tensor) -> Tensor:
         """Apply dropout when ``training``."""
-        raise NotImplementedError("Dropout.forward: implemented in step 2/3")
+        return F.dropout(x, self.p, self.training)
+
+    def _extra_repr(self) -> str:
+        return f"p={self.p}"
 
 
 class Flatten(Module):
@@ -66,8 +73,13 @@ class Flatten(Module):
     ``nn.Flatten``)."""
 
     def __init__(self, start_dim: int = 1, end_dim: int = -1) -> None:
-        raise NotImplementedError("Flatten: implemented in step 2/3")
+        super().__init__()
+        self.start_dim = start_dim
+        self.end_dim = end_dim
 
     def forward(self, x: Tensor) -> Tensor:
         """Flatten ``x``."""
-        raise NotImplementedError("Flatten.forward: implemented in step 2/3")
+        return F.flatten(x, self.start_dim, self.end_dim)
+
+    def _extra_repr(self) -> str:
+        return f"start_dim={self.start_dim}, end_dim={self.end_dim}"
