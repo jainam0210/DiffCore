@@ -172,10 +172,17 @@ def _check_same_shape(name: str, input: Any, target: Any) -> None:
         raise ValueError(f"{name}: input shape {a} and target shape {b} must be equal")
 
 
-def _check_float(name: str, what: str, x: Any) -> None:
-    dt = _array(x).dtype
+def _shapes(input: Any, target: Any) -> str:
+    """D19: every input/target validation error names both shapes."""
+    return f"(input shape {np.shape(_array(input))}, target shape {np.shape(_array(target))})"
+
+
+def _check_float(name: str, what: str, input: Any, target: Any) -> None:
+    dt = _array(input if what == "input" else target).dtype
     if dt.kind != "f":
-        raise ValueError(f"{name}: {what} must have a floating dtype, got {dt}")
+        raise ValueError(
+            f"{name}: {what} must have a floating dtype, got {dt} {_shapes(input, target)}"
+        )
 
 
 def _constant(name: str, what: str, x: Any, dtype: np.dtype[Any]) -> np.ndarray | None:
@@ -311,10 +318,12 @@ def _class_targets(name: str, input: Any, target: Any) -> np.ndarray:
     """Validate ``(N, C)`` input and int ``(N,)`` targets in ``[0, C)``."""
     x, t = _array(input), _array(target)
     if x.ndim != 2:
-        raise ValueError(f"{name}: input must have shape (N, C), got {x.shape}")
-    _check_float(name, "input", x)
+        raise ValueError(f"{name}: input must have shape (N, C) {_shapes(x, t)}")
+    _check_float(name, "input", x, t)
     if t.dtype.kind not in "iu":
-        raise ValueError(f"{name}: class-index targets must be integers, got dtype {t.dtype}")
+        raise ValueError(
+            f"{name}: class-index targets must be integers, got dtype {t.dtype} {_shapes(x, t)}"
+        )
     if t.shape != (x.shape[0],):
         raise ValueError(
             f"{name}: input shape {x.shape} needs target shape ({x.shape[0]},), got {t.shape}"
@@ -339,7 +348,7 @@ def mse_loss(input: Tensor, target: Tensor, reduction: str = "mean") -> Tensor:
     from differentiable ops, so a target that requires grad also receives a gradient."""
     _check_reduction("mse_loss", reduction)
     _check_same_shape("mse_loss", input, target)
-    _check_float("mse_loss", "target", target)
+    _check_float("mse_loss", "target", input, target)
     diff = _ew.sub(input, target)
     return _reduce_loss(_ew.mul(diff, diff), reduction)
 
@@ -349,7 +358,7 @@ def l1_loss(input: Tensor, target: Tensor, reduction: str = "mean") -> Tensor:
     D19). Built from differentiable ops (``abs'(0) = 0``)."""
     _check_reduction("l1_loss", reduction)
     _check_same_shape("l1_loss", input, target)
-    _check_float("l1_loss", "target", target)
+    _check_float("l1_loss", "target", input, target)
     return _reduce_loss(_ew.abs(_ew.sub(input, target)), reduction)
 
 
@@ -359,8 +368,8 @@ def binary_cross_entropy(input: Tensor, target: Tensor, reduction: str = "mean")
     gradient follows torch: ``(p - y) / max(p (1 - p), 1e-12)``."""
     _check_reduction("binary_cross_entropy", reduction)
     _check_same_shape("binary_cross_entropy", input, target)
-    _check_float("binary_cross_entropy", "input", input)
-    _check_float("binary_cross_entropy", "target", target)
+    _check_float("binary_cross_entropy", "input", input, target)
+    _check_float("binary_cross_entropy", "target", input, target)
     p = _array(input)
     if not np.all((p >= 0) & (p <= 1)):
         raise ValueError("binary_cross_entropy: all elements of input should be between 0 and 1")
@@ -380,8 +389,8 @@ def binary_cross_entropy_with_logits(
     name = "binary_cross_entropy_with_logits"
     _check_reduction(name, reduction)
     _check_same_shape(name, input, target)
-    _check_float(name, "input", input)
-    _check_float(name, "target", target)
+    _check_float(name, "input", input, target)
+    _check_float(name, "target", input, target)
     x = _array(input)
     pw = _constant(name, "pos_weight", pos_weight, x.dtype)
     if pw is not None:
@@ -413,9 +422,9 @@ def cross_entropy(
     if t.dtype.kind == "f":  # class probabilities, e.g. one-hot
         x = _array(input)
         if x.ndim != 2:
-            raise ValueError(f"{name}: input must have shape (N, C), got {x.shape}")
+            raise ValueError(f"{name}: input must have shape (N, C) {_shapes(x, target)}")
         _check_same_shape(name, input, target)
-        _check_float(name, "input", input)
+        _check_float(name, "input", input, target)
         w = _class_weight(name, weight, input)
         terms = _ew.mul(target, _act.log_softmax(input, axis=1))
         if w is not None:

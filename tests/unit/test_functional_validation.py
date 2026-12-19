@@ -148,3 +148,25 @@ def test_dropout_uses_global_generator() -> None:
     dc.manual_seed(3)
     b = F.dropout(dc.ones(20), 0.5).data
     np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.parametrize(
+    ("name", "x", "t"),
+    [
+        ("mse_loss", np.zeros((2, 3)), np.zeros((2, 3), np.int64)),
+        ("l1_loss", np.zeros((2, 3)), np.zeros((2, 3), np.int64)),
+        ("binary_cross_entropy", np.zeros((2, 3)), np.zeros((2, 3), np.int64)),
+        ("binary_cross_entropy", np.zeros((2, 3), np.int64), np.zeros((2, 3))),
+        ("binary_cross_entropy_with_logits", np.zeros((2, 3)), np.zeros((2, 3), np.int64)),
+        ("nll_loss", np.zeros((2, 3)), np.zeros(2)),
+        ("nll_loss", np.zeros(3), np.zeros(1, np.int64)),
+        ("cross_entropy", np.zeros((2, 3), np.int64), np.zeros(2, np.int64)),
+        ("cross_entropy", np.zeros(3), np.zeros(3)),
+    ],
+)
+def test_every_validation_error_names_both_shapes(name: str, x: np.ndarray, t: np.ndarray) -> None:
+    """D19: shape and dtype mismatches raise ValueError naming the input and target shapes."""
+    with pytest.raises(ValueError) as excinfo:
+        getattr(F, name)(dc.tensor(x), dc.tensor(t))
+    assert f"input shape {x.shape}" in str(excinfo.value)
+    assert f"target shape {t.shape}" in str(excinfo.value)

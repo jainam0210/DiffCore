@@ -61,7 +61,9 @@ def save(state_dict: Mapping[str, Any], path: str | PathLike[str], *, kind: str 
     state dicts only).
 
     The file is written exactly at ``path`` (no suffix is added) through a temporary file that
-    is renamed into place, so an interrupted save never leaves a half-written checkpoint."""
+    is renamed into place, so an interrupted save never leaves a half-written checkpoint. An
+    ``'optimizer'`` state dict must have the ``{'state': ..., 'param_groups': [...]}`` layout of
+    ``Optimizer.state_dict()`` (D54); anything else raises ``ValueError`` and writes nothing."""
     from diffcore import __version__
 
     if kind not in _KINDS:
@@ -72,6 +74,8 @@ def save(state_dict: Mapping[str, Any], path: str | PathLike[str], *, kind: str 
     _flatten(state_dict, "", arrays)
     if _META in arrays:
         raise ValueError(f"{_META!r} is a reserved name")
+    if kind == "optimizer":  # D54 layout; reject here what load() would reject, before writing
+        _unflatten_optimizer(arrays)
     meta = {
         "format_version": FORMAT_VERSION,
         "diffcore_version": __version__,

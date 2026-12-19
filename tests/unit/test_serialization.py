@@ -263,6 +263,15 @@ def test_optimizer_file_has_foreign_entry(tmp_path: Path) -> None:
         dc.load(path)
 
 
+def test_save_refuses_non_optimizer_layout_for_optimizer_kind(tmp_path: Path) -> None:
+    """D54: save rejects what load would reject, and writes nothing."""
+    path = tmp_path / "o.npz"
+    for bad in ({"weights": np.ones(1)}, {"state": {}, "param_groups": [], "extra": np.ones(1)}):
+        with pytest.raises(ValueError, match="unexpected entry"):
+            dc.save(bad, path, kind="optimizer")
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_module_load_rejects_optimizer_file(tmp_path: Path) -> None:
     model = _mlp()
     path = tmp_path / "o.npz"
