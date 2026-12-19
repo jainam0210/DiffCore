@@ -41,7 +41,7 @@ plus the grad-mode names above. **Built.**
 
 **Built:** `relu leaky_relu sigmoid tanh softmax log_softmax logsumexp dropout linear flatten mse_loss l1_loss
 binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
-**Stub:** `conv2d max_pool2d avg_pool2d batch_norm layer_norm`.
+**Built (step 3 lane A):** `conv2d max_pool2d avg_pool2d batch_norm layer_norm` (conventions in `docs/OPS.md`).
 
 ## `diffcore.nn`
 
@@ -50,9 +50,9 @@ children modules train eval zero_grad state_dict load_state_dict num_parameters 
 `Sequential`, `ModuleList`, `Linear`, `Dropout`, `Flatten`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`,
 `Softmax`, `LogSoftmax`, `MSELoss`, `L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`,
 `NLLLoss`.
+**Built (step 3 lane A):** `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
 `nn.init`: `calculate_gain uniform_ normal_ constant_ zeros_ ones_ xavier_uniform_ xavier_normal_
 kaiming_uniform_ kaiming_normal_`.
-**Stub:** `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
 
 ## `diffcore.optim` (Built)
 
@@ -72,7 +72,7 @@ make_spirals make_fake_digits`.
 | `diffcore.random` | `manual_seed`, `get_generator` | Built |
 | `diffcore.testing` | `gradcheck`, `GradcheckResult`, `GradcheckError`, `assert_close`, `FLOAT64_TOL`, `FLOAT64_FUSED_TOL`, `FLOAT32_TOL` | Built |
 | `diffcore.serialization` | `FORMAT_VERSION`, `save`, `load` | Built |
-| `diffcore.viz` | `to_dot`, `render` | Stub |
+| `diffcore.viz` | `to_dot`, `render` | Built (step 3 lane A) |
 | `diffcore.training` | `History`, `fit`, `evaluate`, `run_record` | Built |
 | `diffcore.metrics` | `accuracy`, `confusion_matrix`, `mse`, `mae`, `r2` | Built |
 | `diffcore._broadcast` | `unbroadcast(grad, shape)` (internal, used by every rule) | Built |

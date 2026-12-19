@@ -1,7 +1,8 @@
 # DiffCore ops: conventions and numerical stability
 
-This page records, for every op added in step 2 (lane A), how the forward pass is computed, what the
-backward rule is, what happens at non-differentiable points, and which tests prove it. PyTorch
+This page records, for every op added in step 2 (lane A) and step 3 (lane A: convolution, pooling,
+normalisation), how the forward pass is computed, what the backward rule is, what happens at
+non-differentiable points, and which tests prove it. PyTorch
 2.16 (CPU, float64) is the reference (D12, D27). The stability table at the end is copied from
 `docs/results/ops_stability.json`, which `scripts/ops_stability.py` writes. No value in it was typed by hand.
 
@@ -80,6 +81,58 @@ float targets for `nll_loss`, raise `ValueError`. Mixed float32/float64 follows 
 | `linear(x, w, b)` | `x @ w.T + b` | from matmul, transpose and add (`unbroadcast` for `b`) | any number of leading batch dims, and 1-D `x` | G, R, U |
 | `dropout(x, p, training, generator)` | `x * mask / (1 - p)` with `mask = U[0,1) >= p` from D21's generator or `generator` | `g * mask / (1 - p)` | `training=False` or `p = 0` returns `x` itself. `p = 1` gives zeros (`x * 0`). `p` outside [0, 1] raises. torch's random stream is not reproduced (D21): the reference test applies DiffCore's mask with torch's formula | G (fixed generator), R `test_dropout_matches_torch_formula`, U |
 | `flatten` | delegates to `dc.flatten` | | | G, R |
+
+### Convolution and pooling (`src/diffcore/ops/conv.py`, D16, D17)
+
+Layout NCHW. `stride` and `padding` are an int or an `(h, w)` pair; `Ho = (H + 2 ph - kh) // sh + 1`
+(no `ceil_mode`). Only 4-D floating input is accepted: other ranks, channel or bias mismatches and a
+kernel larger than the padded input raise `ValueError`; integer input and non-int stride/padding
+(including strings such as `'same'`) raise `TypeError`. The modules `nn.Conv2d`, `nn.MaxPool2d` and
+`nn.AvgPool2d` store their arguments as `(h, w)` pairs and call these functions.
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `conv2d(x, weight, bias, stride, padding)` | **one fused `Conv2d` Function** (D17): zero pad, im2col as a strided `sliding_window_view` of shape `(N, C, Ho, Wo, kh, kw)`, one `tensordot` with `weight` `(O, C, kh, kw)` over `(C, kh, kw)`, plus `bias[o]` | weight: `tensordot(g, cols)` over `(N, Ho, Wo)`. bias: `g.sum((0, 2, 3))`. input: **col2im**, a loop over the `kh*kw` kernel offsets only, each one vectorised strided add over the whole batch into a padded buffer, then the padding is cropped | cross-correlation, as torch. Input rows/columns that no window reaches (when `(H + 2p - k)` is not divisible by the stride) get gradient 0. `dilation` and `groups` are not supported: `nn.Conv2d` raises `ValueError` if they are not 1 (D16). Mixed float32/float64 operands follow NumPy promotion. `nn.Conv2d` init is torch's: `kaiming_uniform_(a=sqrt(5))`, i.e. `U(-1/sqrt(fan_in), 1/sqrt(fan_in))` for weight and bias | G `test_ops_conv.py` (stride {1, 2} x padding {0, 1} x odd/even/rectangular sizes, batch 2, several channels; pair arguments, even, 1x1 and non-square kernels), R `test_ops_conv_reference.py` (forward, input, weight and bias gradients, float64 and float32), `test_cnn_reference.py`, U `test_conv.py` (direct-loop definition, hand-computed values, validation) |
+| `max_pool2d(x, kernel_size, stride=kernel_size, padding)` | pad with **-inf**, materialise each window's `kh*kw` values, `argmax` per window | col2im of `g` at the saved argmax: per kernel offset, `where(argmax == offset, g, 0)` is added at that offset. Overlapping windows that pick the same element add up | **one argmax per window gets the gradient** (D12), chosen as torch 2.16 does: the **first** maximum in row-major window order on ties; the **last nan** if the window holds nans (the output is nan); the **first in-bounds** element when every in-bounds value is -inf, so padding is never chosen. `padding` must be at most `kernel // 2` per axis (`ValueError`, torch raises too). No `dilation`, `ceil_mode` or `return_indices` | G (distinct values, all strides/paddings/kernels, overlapping windows), R (grid plus 8 tie/nan/inf cases compared exactly), U |
+| `avg_pool2d(x, kernel_size, stride=kernel_size, padding)` | zero pad, sum each window of the strided view, divide by `kh*kw` | col2im of `g / (kh*kw)` to every element of every window | `count_include_pad=True` (torch default): padded zeros count in the divisor, so a corner window of a padded input averages over `kh*kw`. Same padding limit as max_pool2d. No `ceil_mode` or `divisor_override` | G, R, U as above |
+
+**Memory note: im2col expands the input by about `kh*kw`.** The window view itself costs nothing: it
+is a read-only strided view of the padded input (checked by
+`test_conv.py::test_im2col_view_does_not_copy`). The expansion happens when that view is
+materialised:
+
+- `conv2d` forward: `tensordot` copies the view into a matrix of `N * Ho * Wo` rows and
+  `C * kh * kw` columns, so `N * C * Ho * Wo * kh * kw` elements, about `kh * kw / (sh * sw)` times
+  the input. The copy is temporary; the node saves only the view (which keeps the padded input
+  alive) and the weight.
+- `conv2d` backward: the weight gradient materialises the same matrix again, and the input gradient
+  builds `tensordot(weight, g)` with shape `(N, C, kh, kw, Ho, Wo)`, the same number of elements,
+  before col2im folds it into an input-sized buffer.
+- `max_pool2d` forward copies the windows once to take the argmax; the node keeps only the integer
+  argmax array, one entry per output element. `avg_pool2d` reduces the strided view directly and
+  saves no arrays.
+
+So peak memory for a convolution layer is roughly `kh * kw` times its input, per layer and per
+direction. That is the price of doing the contraction as a single BLAS call instead of a Python loop
+over output pixels.
+
+### Normalisation (`src/diffcore/functional.py`, D16)
+
+Both are **composed from differentiable primitives** (mean, two-pass var, sub, add, sqrt, div, mul),
+so their gradients come from those ops' rules and broadcasting goes through `unbroadcast` (D10).
+float64 reference tests therefore use D27's fused tolerance `FLOAT64_FUSED_TOL`.
+
+| Function | Computation | Gradient | Conventions | Tests |
+|---|---|---|---|---|
+| `batch_norm(x, running_mean, running_var, weight, bias, training, momentum, eps)` | `(x - mean) / sqrt(var + eps) * weight + bias`. Training: batch mean and **biased** var over axis 0. Eval: the running stats, as constants | from the ops. Running stats get none | training updates each running stat that is not None **in place, outside the graph**: `r = (1 - momentum) r + momentum stat`, with the **unbiased** var `var N / (N - 1)` for `running_var` (torch). Training with `N = 1` raises `ValueError` (torch). Eval needs both running stats (`ValueError`). Only `(N, C)` input. An update into a float32 buffer is rounded to float32 | G `test_norm_gradcheck.py` (train with/without affine and stats, N = 2, eval), R `test_norm_reference.py` (functional, train and eval), U `test_norm.py` (hand-computed values and updates, validation) |
+| `nn.BatchNorm1d(C, eps, momentum, affine, track_running_stats)` | `F.batch_norm` with torch's mode rule: batch stats in training, and always when there are no running stats | as above | parameters `weight` (ones), `bias` (zeros). Buffers `running_mean` (zeros), `running_var` (ones) and `num_batches_tracked` (int64 0-d, incremented per training batch), so `state_dict` has torch's keys and loads a torch BatchNorm1d state. `track_running_stats=False` registers the buffers as None (absent from `state_dict`) and eval uses batch stats. `momentum=None` (cumulative average) is not supported (`TypeError`). eval does not disable grad (D11) | R: 5 training steps then eval vs torch, comparing outputs, input and parameter gradients, running stats and `num_batches_tracked` after every step, for affine x track_running_stats x 2 momenta; state_dict keys and dtypes vs torch; loading a torch state_dict. U |
+| `layer_norm(x, normalized_shape, weight, bias, eps)` / `nn.LayerNorm` | mean and **biased** var over the last `len(normalized_shape)` axes (keepdims), then the same normalisation and optional affine | from the ops | `normalized_shape` must equal the trailing dims (`ValueError`); `weight`/`bias` must have exactly that shape. Train and eval are identical. `nn.LayerNorm` stores the shape as a tuple; weight ones, bias zeros | G (1 and 2 trailing dims, with and without affine, weight only, bias only), R (1 and 2 trailing dims, affine on/off, 2-D to 4-D input), U |
+
+The whole stack is also checked end to end: `tests/reference/test_cnn_reference.py` runs a CNN
+(Conv2d, ReLU, MaxPool2d, Conv2d with pair arguments, AvgPool2d, Flatten, Linear, BatchNorm1d, Tanh,
+LayerNorm, Linear, cross-entropy) and torch from copied weights for three SGD-with-momentum steps,
+comparing the loss, the input gradient, every parameter gradient, the final weights and running
+stats, and the eval-mode output.
 
 ## Numerical stability (SPEC 3.3, D14)
 
