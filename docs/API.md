@@ -62,7 +62,8 @@ kaiming_uniform_ kaiming_normal_`.
 
 **Built:** `Dataset`, `TensorDataset`, `DataLoader`; `data.synthetic`: `make_regression make_blobs make_xor
 make_spirals make_fake_digits`; `load_mnist(split='train', root=None, normalize=True, flatten=True,
-download=True)` (D23, D33: S3 IDX mirror, GCS npz fallback, pinned SHA-256, atomic download).
+download=True)` (D23, D33, D59, D67: cached IDX, cached npz, S3 IDX mirror, GCS npz fallback; pinned
+SHA-256; atomic download; a corrupt cache raises).
 
 ## Other modules
 

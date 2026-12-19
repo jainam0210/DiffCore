@@ -529,6 +529,66 @@ bool stays bool. The same rules apply on the TensorDataset fast path and the per
 the feature batch before `transform` (D47). Reason: a float64 pipeline (gradcheck-style experiments,
 the bitwise resume test) must not be silently downcast. Rejected: D22's cast of every float to float32.
 
+### Step 3 integration (round 2, approved by Jainam 2026-12-20)
+
+**D59. MNIST loader (2026-12-20, refines D23).** `$DIFFCORE_DATA` is the directory that holds the files
+directly. Source order: cached IDX files, then a cached npz, then download IDX, then download npz. A
+corrupt cached file raises an error and is never silently re-downloaded. There is no silent synthetic
+substitute: the synthetic fallback is an explicit `--synthetic` flag in the MNIST examples. SPEC 3.6's
+wording is updated to say this.
+- *Code.* A cached file that fails its SHA-256 raises `ValueError` ("delete it to download it again")
+  before any download starts. This includes a single cached IDX file whose partner is missing: it is
+  verified first instead of falling through to the npz mirror.
+
+**D60. Examples (2026-12-20).** Outputs go to `runs/<name>/<UTC stamp>/`; matplotlib is optional. Only
+the MNIST examples touch test, once per run. `mnist_mlp` gets `--sweep` and `--skip-test`, and the
+chosen hyperparameters point at their sweep record.
+- *Code.* Both MNIST examples share `--epochs`, `--lr`, `--limit N` (train on the first N training
+  images), `--sweep` (validation split only) and `--skip-test`. A development run (`--limit`,
+  `--skip-test` or `--synthetic`) writes its plots into its run directory instead of
+  `docs/images/`, so only full runs produce the figures the docs quote. `mnist_cnn` also gets the
+  save, reload and identical-predictions check of `mnist_mlp`, and both save the logits they
+  compared (`logits.npy`) so a fresh process can repeat the check.
+
+**D61. Benchmarks (2026-12-20, refines D30).** `--threads both` reruns the script in subprocesses,
+re-executing when the environment does not match. Quick results go to `<stamp>-quick/` so they cannot
+be mistaken for results. `mnist_compare` runs each (framework, run) in its own subprocess and records a
+SHA-256 of the batch order and initial weights. The finite-difference reference in `grad_accuracy` is
+always float64. The network test is marked `network` only. `benchmarks/results/*-quick/` is
+gitignored.
+
+**D62. Conv and pool conventions (2026-12-20, refines D12, D16, D17).** torch's measured max-pool argmax
+rules (on a tie the first max; with NaNs the last NaN; an all -inf window picks its first real
+element); pool padding above `kernel // 2` raises `ValueError`; 4-D floating input only (no unbatched
+input, `ceil_mode`, `return_indices`, `divisor_override` or `'same'` padding); `ValueError`/`TypeError`
+where torch raises `RuntimeError`; modules store their arguments as `(h, w)` pairs.
+
+**D63. BatchNorm1d (2026-12-20, refines D16).** BatchNorm1d registers a `num_batches_tracked` buffer
+(int64, 0-d) so its state_dict matches torch's and loads a torch BatchNorm1d. `momentum=None` raises
+`TypeError`; `(N, C)` input only; training with N=1 raises `ValueError`. CHANGE: with
+`track_running_stats=False`, eval mode uses batch statistics exactly as torch does (it must not raise).
+`Module.state_dict` lists all parameters then all buffers, unlike torch's module-by-module order;
+loading is by name, so this is documented, not changed.
+
+**D64. Viz (2026-12-20, refines D25).** Drawn in the forward direction with four node kinds; a
+"grad sums N paths" mark where gradient paths merge; constants appear as "input (no grad)"; Python
+scalar operands are not drawn; output is deterministic; without `dot`, `render` writes a `.dot` file
+next to the target and raises an error naming the install command.
+
+**D65. Two float32 tolerances looser than D27 (2026-12-20).** Each is explained in its test: the
+MNIST-shape conv test (`tests/reference/test_ops_conv_reference.py`) scales atol to the gradient's
+largest entry (each weight/bias gradient sums 3,136 products); the 12-layer CNN test
+(`tests/reference/test_cnn_reference.py`) uses `rtol=1e-4, atol=1e-5`.
+
+**D66. Conv2d dilation and groups (2026-12-20, refines D16).** `nn.Conv2d` keeps `dilation=1` and
+`groups=1` parameters and raises `ValueError` for any other value; `F.conv2d` has no such parameters
+(passing them is a `TypeError`).
+
+**D67. MNIST validation split (2026-12-20, refines D33).** `load_mnist`: val is always the last 5,000
+rows of the train file and train the rest; a train file with 5,000 rows or fewer raises `ValueError`.
+Blind tests cannot drive parsing because checksums are pinned with no public override; parsing is
+covered by `tests/unit/test_mnist.py`.
+
 ## Acknowledgements
 
 See D31.

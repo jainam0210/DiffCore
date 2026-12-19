@@ -102,8 +102,11 @@ Each line becomes a row in the final status table in README with its test file.
 
 ### 3.6 Data, training, persistence, visualisation
 - [ ] Dataset, TensorDataset, DataLoader with deterministic shuffling, drop_last, transforms (D22).
-- [ ] MNIST loader with mirror fallback, checksums, cache, validation split and synthetic fallback
-      (D23). Dataset provenance and licence (CC BY-SA 3.0, LeCun and Cortes) in README.
+- [ ] MNIST loader with mirror fallback, checksums, cache and validation split (D23, D59, D67): cached
+      IDX files, then a cached npz, then download IDX, then download npz; a corrupt cached file
+      raises and is never silently re-downloaded. The loader never substitutes synthetic data; the
+      synthetic fallback is the explicit `--synthetic` flag of the MNIST examples. Dataset
+      provenance and licence (CC BY-SA 3.0, LeCun and Cortes) in README.
 - [ ] `fit`, `evaluate`, History, run records, metrics (accuracy, confusion matrix, MSE, MAE, R2)
       (D26).
 - [ ] Safe `.npz` + JSON serialization for modules and optimizers; useful errors for missing,
