@@ -36,12 +36,32 @@ def metadata_array(meta):
     return np.frombuffer(json.dumps(meta).encode("utf-8"), dtype=np.uint8)
 
 
+def checkpoint(kind):
+    """(state dict to save, the flat archive entries it must produce). A module state dict is
+    already flat; an optimizer one is nested and stored under dotted names (D54)."""
+    arrays = saved_arrays()
+    if kind == "module":
+        return arrays, arrays
+    nested = {
+        "state": {0: {"step": arrays["branch.count"], "exp_avg": arrays["branch.weight"]}},
+        "param_groups": [{"lr": np.array(0.5), "params": [0]}],
+    }
+    flat = {
+        "state.0.step": arrays["branch.count"],
+        "state.0.exp_avg": arrays["branch.weight"],
+        "param_groups.0.lr": np.array(0.5),
+        "param_groups.0.params": np.array([0], dtype=np.int64),
+    }
+    return nested, flat
+
+
 @pytest.mark.parametrize("kind", ["module", "optimizer"])
 def test_checkpoint_archive_format_and_round_trip(kind, tmp_path):
-    """D24: both checkpoint kinds use uncompressed NPZ arrays and versioned UTF-8 JSON metadata."""
-    original = saved_arrays()
+    """D24, D54: both checkpoint kinds use uncompressed NPZ arrays and versioned UTF-8 JSON
+    metadata; optimizer state is stored under dotted names and loaded back nested."""
+    state, original = checkpoint(kind)
     path = tmp_path / "weights.npz"
-    dc.save(original, path, kind=kind)
+    dc.save(state, path, kind=kind)
     with zipfile.ZipFile(path) as archive:
         assert all(member.compress_type == zipfile.ZIP_STORED for member in archive.infolist())
     with np.load(path, allow_pickle=False) as archive:
@@ -59,6 +79,16 @@ def test_checkpoint_archive_format_and_round_trip(kind, tmp_path):
             np.testing.assert_array_equal(archive[key], value, strict=True)
 
     loaded = dc.load(path)
+    if kind == "optimizer":
+        assert loaded.keys() == {"state", "param_groups"}
+        assert list(loaded["state"]) == [0] and loaded["state"][0].keys() == {"step", "exp_avg"}
+        assert len(loaded["param_groups"]) == 1 and loaded["param_groups"][0]["params"] == [0]
+        loaded = {
+            "state.0.step": loaded["state"][0]["step"],
+            "state.0.exp_avg": loaded["state"][0]["exp_avg"],
+            "param_groups.0.lr": loaded["param_groups"][0]["lr"],
+            "param_groups.0.params": np.asarray(loaded["param_groups"][0]["params"], np.int64),
+        }
     assert loaded.keys() == original.keys()
     for key, value in original.items():
         np.testing.assert_array_equal(loaded[key], value, strict=True)

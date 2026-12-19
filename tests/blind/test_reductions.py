@@ -52,11 +52,29 @@ def test_reduction_ties_split_evenly(name, tensor_pair, compare_vjp):
 def test_variance_correction_with_large_offset(name, correction, tensor_pair, compare_vjp):
     """D12, D14: preserve small variation in a large offset and honor nondefault corrections."""
     values = 2**30 + np.array([[-2.0, -1.0, 1.0, 2.0], [-3.0, -2.0, 2.0, 3.0]])
+    # Exact reference first, at the strict D27 float64 tolerance: the deviations from the
+    # offset are small integers, so the two-pass var (D14) and its gradient are exact rationals.
+    deviations = values - 2**30
+    exact_var = (deviations**2).sum(axis=1) / (values.shape[1] - correction)
+    exact = exact_var if name == "var" else np.sqrt(exact_var)
+    upstream = np.array([0.25, 1.75])
+    scale = 2.0 if name == "var" else 1.0 / exact
+    exact_grad = (upstream * scale)[:, None] * deviations / (values.shape[1] - correction)
+    x = dc.tensor(values, requires_grad=True)
+    out = getattr(dc, name)(x, axis=1, correction=correction)
+    out.backward(upstream)
+    np.testing.assert_allclose(out.data, exact, rtol=1e-10, atol=1e-12)
+    np.testing.assert_allclose(x.grad, exact_grad, rtol=1e-10, atol=1e-12)
+    # Loosened against torch (fused, rtol=1e-7): torch 2.16's CPU var is not exact at a 2**30
+    # offset. Measured: var row 0 = 2.4999999552965164 (exact 2.5, rel error 1.8e-8) and std
+    # gradient errors up to 4e-9, so torch cannot be held to rtol=1e-10 here; the exact
+    # comparison above keeps DiffCore to the strict tolerance.
     x, tx = tensor_pair(values)
     compare_vjp(
         getattr(dc, name)(x, axis=1, correction=correction),
         getattr(torch, name)(tx, dim=1, correction=correction),
         [(x, tx)],
+        fused=True,
     )
 
 

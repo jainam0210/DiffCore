@@ -75,12 +75,14 @@ def test_zero_subgradient(name, tensor_pair, compare_vjp):
 
 @pytest.mark.parametrize("name", ["clip", "clamp"])
 @pytest.mark.parametrize("bounds", [(-1.0, 1.0), (-1.0, None), (None, 1.0)])
-def test_clip_includes_boundaries(name, bounds, dtype, tensor_pair, compare_vjp):
-    """D12: the VJP passes the upstream value at either bound and zeros it outside."""
+def test_clip_zero_at_scalar_boundaries(name, bounds, dtype, tensor_pair, compare_vjp):
+    """D57 (corrects D12): with scalar bounds the VJP is zero at a given bound and outside it,
+    and passes the upstream value strictly inside (torch 2.16)."""
     x, tx = tensor_pair(np.array([-2.0, -1.0, 0.0, 1.0, 2.0], dtype=dtype))
     compare_vjp(getattr(x, name)(*bounds), torch.clamp(tx, *bounds), [(x, tx)])
-    assert x.grad[1] > 0
-    assert x.grad[3] > 0
+    assert x.grad[2] > 0
+    assert (x.grad[1] == 0) == (bounds[0] is not None)
+    assert (x.grad[3] == 0) == (bounds[1] is not None)
     if bounds[0] is not None:
         assert x.grad[0] == 0
     if bounds[1] is not None:

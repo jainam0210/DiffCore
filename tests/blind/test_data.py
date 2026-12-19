@@ -37,12 +37,12 @@ def test_tensor_dataset_rejects_inconsistent_lengths():
 @pytest.mark.parametrize("drop_last", [False, True], ids=["keep-tail", "drop-tail"])
 @pytest.mark.parametrize("size", [0, 2, 8], ids=["empty", "smaller-than-batch", "partial-tail"])
 def test_unshuffled_batches_match_torch(drop_last, size, assert_close):
-    """D22, D39: lengths, order, tails, and conversion to float32 features and int64 labels."""
+    """D22, D58: lengths, order, tails; float64 features stay float64, labels become int64."""
     x = np.arange(size * 2, dtype=np.float64).reshape(size, 2)
     y = np.arange(size, dtype=np.int32) % 3
     loader = DataLoader(TensorDataset(x, y), batch_size=3, drop_last=drop_last)
     expected_dataset = torch.utils.data.TensorDataset(
-        torch.tensor(x, dtype=torch.float32, device="cpu"),
+        torch.tensor(x, dtype=torch.float64, device="cpu"),
         torch.tensor(y, dtype=torch.int64, device="cpu"),
     )
     expected_loader = torch.utils.data.DataLoader(
@@ -102,7 +102,8 @@ def test_unseeded_loader_uses_global_generator():
 
 
 def test_custom_dataset_and_feature_transform(assert_close):
-    """D22: DataLoader batches a Dataset subclass and applies the feature transform."""
+    """D22, D47, D58: DataLoader batches a Dataset subclass (float64 samples stay float64) and
+    applies the feature transform once per batch."""
 
     class Samples(Dataset):
         def __len__(self):
@@ -111,7 +112,7 @@ def test_custom_dataset_and_feature_transform(assert_close):
         def __getitem__(self, index):
             return np.array([index, index - 0.5], dtype=np.float64), np.int32(index % 2)
 
-    values = np.array([[index, index - 0.5] for index in range(5)], dtype=np.float32)
+    values = np.array([[index, index - 0.5] for index in range(5)], dtype=np.float64)
     labels = np.arange(5, dtype=np.int64) % 2
     dataset = Samples()
     loader = DataLoader(dataset, batch_size=2, transform=lambda features: features * 2 + 0.25)
