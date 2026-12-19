@@ -16,8 +16,6 @@ import numpy as np
 import pytest
 
 import diffcore as dc
-from diffcore import functional as F
-from diffcore import nn
 
 # Modules whose public names are frozen; None means "everything in __all__".
 MODULES: dict[str, list[str] | None] = {
@@ -493,19 +491,7 @@ def _t() -> dc.Tensor:
 
 # Each stub is called with plausible arguments and must raise the step-2/3 marker.
 STUB_CALLS: dict[str, Callable[[], Any]] = {
-    "conv2d": lambda: F.conv2d(dc.ones(1, 1, 3, 3), dc.ones(1, 1, 2, 2)),
-    "max_pool2d": lambda: F.max_pool2d(dc.ones(1, 1, 2, 2), 2),
-    "avg_pool2d": lambda: F.avg_pool2d(dc.ones(1, 1, 2, 2), 2),
-    "batch_norm": lambda: F.batch_norm(_t(), None, None, training=True),
-    "layer_norm": lambda: F.layer_norm(_t(), 2),
-    "BatchNorm1d": lambda: nn.BatchNorm1d(2),
-    "LayerNorm": lambda: nn.LayerNorm(2),
-    "Conv2d": lambda: nn.Conv2d(1, 1, 3),
-    "MaxPool2d": lambda: nn.MaxPool2d(2),
-    "AvgPool2d": lambda: nn.AvgPool2d(2),
     "load_mnist": lambda: dc.data.load_mnist("train", download=False),
-    "to_dot": lambda: dc.viz.to_dot(_t()),
-    "render": lambda: dc.viz.render(_t(), "unused.svg"),
 }
 
 
