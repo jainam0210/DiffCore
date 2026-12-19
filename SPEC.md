@@ -1,0 +1,177 @@
+# DiffCore specification
+
+DiffCore (working name MiniTorch) is an educational, CPU-only deep learning framework written from
+scratch in Python on top of NumPy: tensors, dynamic computational graphs, reverse-mode automatic
+differentiation, neural network modules, losses, optimizers, data loading, training, serialization and
+graph visualisation, verified against finite differences and PyTorch.
+
+Binding technical choices live in `docs/DESIGN_DECISIONS.md` (D1-D31). This file says **what** must
+exist and **how it is accepted**. If the two ever disagree, stop and report.
+
+## 1. Hard rules
+
+1. NumPy is the only runtime dependency. NumPy may store arrays and do vectorised maths, matmul,
+   reductions and random numbers.
+2. Gradient computation, graph construction, backpropagation, layer logic, loss derivatives, parameter
+   updates and optimizer state are implemented in this repository. PyTorch, TensorFlow, Keras, JAX,
+   autograd and every other AD or training framework are forbidden in `src/`.
+3. PyTorch is allowed only in `tests/reference`, `tests/blind`, `benchmarks/` and the comparison
+   script for MNIST, and only via the optional `ref` extra.
+4. No fabricated numbers. Every number in docs comes from a committed raw output file produced by a
+   committed script.
+5. No silently dropped scope. A feature in section 3 is DONE, or DEFERRED with Jainam's written
+   approval recorded in `docs/DESIGN_DECISIONS.md`.
+6. No claimed support for anything without tests (an op without a backward rule raises).
+7. Agents never change git state (see `CLAUDE.md` / `AGENTS.md`).
+
+## 2. Target developer experience
+
+```python
+import diffcore as dc
+from diffcore import nn, optim
+from diffcore.data import DataLoader, TensorDataset, load_mnist
+
+dc.manual_seed(0)
+x_train, y_train = load_mnist("train")          # float32 (N, 784), int64 (N,)
+loader = DataLoader(TensorDataset(x_train, y_train), batch_size=128, shuffle=True, seed=0)
+
+model = nn.Sequential(nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, 10))
+optimizer = optim.Adam(model.parameters(), lr=1e-3)
+criterion = nn.CrossEntropyLoss()
+
+for epoch in range(5):
+    model.train()
+    for inputs, targets in loader:
+        optimizer.zero_grad()
+        loss = criterion(model(inputs), targets)
+        loss.backward()
+        optimizer.step()
+
+model.eval()
+with dc.no_grad():
+    preds = model(x_test).argmax(axis=1)
+model.save("mlp.npz")
+```
+
+Custom models subclass `nn.Module` exactly as in PyTorch. `x = dc.tensor(2.0, requires_grad=True);
+z = x * y + x ** 2; z.backward(); dc.viz.render(z, "graph.svg")` works.
+
+## 3. Functional scope (acceptance checklist)
+
+Each line becomes a row in the final status table in README with its test file.
+
+### 3.1 Tensor and ops
+- [ ] Tensor class with the attributes, constructors and conversions of D4-D7; float32/float64 with
+      gradients, integer and bool tensors without.
+- [ ] Every op listed in D12 with forward and backward, the documented conventions at
+      non-differentiable points, and a gradcheck test per op.
+- [ ] NumPy broadcasting for all binary ops with a single `unbroadcast` used by every rule (D10).
+      Tests: scalar-to-tensor, vector-to-matrix, multiple singleton dims, new leading dims, bias
+      broadcasting in Linear, mul/div broadcasting, incompatible shapes raise.
+- [ ] Indexing and slicing (basic, integer arrays, boolean masks, repeated indices accumulate).
+
+### 3.2 Autograd
+- [ ] Dynamic DAG, Function-object nodes, iterative topological sort, single visit per node (D8, D9).
+- [ ] Scalar backward; explicit upstream gradient for non-scalar outputs; shape-checked.
+- [ ] Shared nodes, repeated use (`x*x + x`), branching, shared parameters across layers.
+- [ ] Accumulation across backward calls; `zero_grad`; `retain_grad`; `detach`; graph freeing and
+      the error on a second backward without `retain_graph=True`.
+- [ ] `no_grad`, `enable_grad`, `set_grad_enabled`; inference builds no graph.
+- [ ] Graph of depth 100,000 backpropagates without RecursionError.
+
+### 3.3 Numerical stability (D14)
+- [ ] Stable softmax, log_softmax, logsumexp, sigmoid, BCE-with-logits, cross-entropy.
+- [ ] Tests with logits of +/-1e4, inputs near 0 for log/sqrt, all -inf rows, nan/inf propagation;
+      behaviour documented honestly in a table.
+
+### 3.4 Neural networks
+- [ ] Module, Parameter, buffers, Sequential, ModuleList, train/eval propagation, state_dict (D15).
+- [ ] Linear, Dropout, BatchNorm1d, LayerNorm, Conv2d, MaxPool2d, AvgPool2d, Flatten, activation
+      modules (D16, D17).
+- [ ] `nn.init` functions with torch-matching formulas (D18) and a short doc section on variance
+      preservation and vanishing/exploding gradients, with a measured demo (activation std per layer
+      for zero, too-small, Xavier and He init in a 10-layer ReLU MLP).
+- [ ] Losses: MSE, L1, BCE, BCEWithLogits, CrossEntropy (index and probability targets), NLL, with
+      mean/sum/none (D19).
+
+### 3.5 Optimisation
+- [ ] SGD (momentum, dampening, Nesterov, weight decay), Adam, AdamW with exact torch semantics (D20).
+- [ ] StepLR, ExponentialLR, CosineAnnealingLR.
+- [ ] Optimizer state_dict save/load allows exact training resumption (tested: train 10 steps, save,
+      load into fresh objects, train 10 more == 20 straight steps, bitwise in float64).
+
+### 3.6 Data, training, persistence, visualisation
+- [ ] Dataset, TensorDataset, DataLoader with deterministic shuffling, drop_last, transforms (D22).
+- [ ] MNIST loader with mirror fallback, checksums, cache, validation split and synthetic fallback
+      (D23). Dataset provenance and licence (CC BY-SA 3.0, LeCun and Cortes) in README.
+- [ ] `fit`, `evaluate`, History, run records, metrics (accuracy, confusion matrix, MSE, MAE, R2)
+      (D26).
+- [ ] Safe `.npz` + JSON serialization for modules and optimizers; useful errors for missing,
+      unexpected, shape and dtype mismatches and corrupt files (D24).
+- [ ] DOT/SVG graph visualisation with parameter/input/intermediate/op styling, shapes, optional
+      values and gradients; 3 example graphs committed as SVG (D25).
+
+## 4. Demonstrations (`examples/`, each runnable as `python examples/<name>.py`)
+
+| Example | Data | Must show | Acceptance |
+|---|---|---|---|
+| `linear_regression.py` | synthetic y = 3x1 - 2x2 + 0.5 + noise | raw tensor ops, MSE, manual and optimizer GD | learned params within 0.05 of truth; loss plot |
+| `logistic_regression.py` | two Gaussian blobs | Linear + BCEWithLogits, accuracy | > 95% train accuracy; decision boundary plot |
+| `xor.py` | 4 XOR points | hidden layer, nonlinearity; a linear model failing | 100% accuracy under the documented seed; boundary plot for both models |
+| `multiclass.py` | 3-class spirals | CrossEntropy, mini-batches, confusion matrix | val accuracy reported; confusion matrix plot |
+| `mnist_mlp.py` | MNIST | full pipeline, save, load, predict single images | test accuracy reported (target > 97%, not guaranteed); loss curve; run record |
+| `mnist_cnn.py` | MNIST | Conv2d, MaxPool2d, Flatten | test accuracy, params, time per epoch vs MLP |
+
+Hyperparameters are chosen on the validation split only. Each example writes its plot to
+`docs/images/` and its run record to `runs/` (gitignored, except the final ones quoted in docs).
+
+## 5. Verification
+
+- Analytical tests with hand-derived gradients (polynomials, products, nested and shared expressions,
+  matmul, reductions).
+- `dc.testing.gradcheck(fn, inputs, eps, atol, rtol)` with readable diagnostics (worst element index,
+  analytic vs numeric, abs and rel error).
+- PyTorch reference tests for every op, layer, loss, optimizer (multi-step), scheduler, full MLP and
+  CNN forward/backward, and one full training step, using copied weights and identical inputs (D27).
+- Hypothesis tests for broadcasting shapes and reduction axes.
+- A blind suite (`tests/blind`) written by a second agent from SPEC and DESIGN_DECISIONS only.
+- A mutation audit (Step 5): every backward rule is broken in a scratch copy and at least one test must
+  fail; results recorded in `docs/MUTATION_AUDIT.md`.
+- Memory-budget test (D28).
+
+## 6. Benchmarks (`benchmarks/`, D30)
+
+1. Op microbenchmarks: add, mul, broadcast add, matmul (64, 256, 1024 square; batched), sum/mean,
+   relu, softmax at small and large sizes. Columns: NumPy, DiffCore no_grad, DiffCore forward with
+   graph, DiffCore forward+backward, torch CPU forward, torch forward+backward.
+2. Autograd overhead: graph build time, backward time and memory vs depth (chain of 10 to 10,000 ops),
+   vs tensor size at fixed depth, vs branching factor.
+3. Gradient accuracy: max/mean abs and rel error of DiffCore vs finite differences vs torch, per op, in
+   float32 and float64.
+4. Optimizer convergence: SGD, SGD+momentum, Adam, AdamW on a convex quadratic, linear regression and
+   the XOR MLP from identical starts; loss curves, steps to threshold, runtime.
+5. MNIST: DiffCore vs torch CPU, same MLP, same initial weights (copied), same batches order, same
+   optimizer and epochs, 1 thread and default threads, N=3: time/epoch, total time, final train loss,
+   test accuracy, params, peak memory.
+
+## 7. Documentation deliverables
+
+README.md, CLAUDE.md, AGENTS.md (identical content), LICENSE (MIT), docs/ARCHITECTURE.md,
+docs/DESIGN_DECISIONS.md, docs/MATHEMATICAL_FOUNDATIONS.md (each derivation links to the source file
+and function that implements it), docs/LEARNING_GUIDE.md (15-stage reading order of the real files,
+worked examples with expected intermediate values, exercises, debugging walkthroughs, common
+mistakes), docs/INTERVIEW_GUIDE.md (40+ questions from the brief plus "what went wrong" stories taken
+from REVIEW.md and the mutation audit), docs/BENCHMARK_RESULTS.md, docs/MUTATION_AUDIT.md.
+
+## 8. Out of scope
+
+GPU/CUDA, distributed or mixed precision training, JIT or graph compilers, transformers, LLMs, full
+PyTorch API compatibility, ONNX, higher-order differentiation, in-place tensor ops, dilated or grouped
+convolution, BatchNorm2d, multiprocessing data loading, web dashboards, deployment infrastructure.
+
+## 9. Definition of done
+
+All boxes in section 3 ticked with tests; `make check`, `make ref` and `make slow` green; CI green;
+every example runs from a fresh clone; benchmark report built from raw outputs; REVIEW.md findings all
+FIXED, REJECTED with evidence, or DEFERRED with approval; mutation audit recorded; docs complete;
+fresh-clone install in at most 5 commands.

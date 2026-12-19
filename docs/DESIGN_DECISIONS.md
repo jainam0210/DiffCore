@@ -1,0 +1,300 @@
+# DiffCore design decisions
+
+Status: Phase 0 decisions D1-D31 are **binding**. An agent that believes one is wrong must stop and
+report the problem with evidence instead of silently deviating. Later decisions are appended below
+the Phase 0 block with an ID, date, reason and the alternatives that were rejected.
+
+PyTorch (CPU, float64) is the semantic reference: wherever this file says "torch semantics", the
+DiffCore result must match `torch` within the tolerances in D27, and a reference test must prove it.
+
+---
+
+## Phase 0 (approved 2026-12-19)
+
+### Project and packaging
+
+**D1. Name and identity.** Distribution name `diffcore`, import `import diffcore as dc`,
+`from diffcore import nn, optim`. Repository `diffcore`. The project was planned under the working name
+MiniTorch; it is renamed to avoid confusion with Cornell Tech's MiniTorch teaching library and the
+taken PyPI name. README and repo description state: independent educational implementation, not
+affiliated with PyTorch or any MiniTorch project. Licence: MIT.
+
+**D2. Python and dependencies.** Python >= 3.11. Runtime dependency: `numpy>=2.0` only (NEP 50 scalar
+promotion is relied on, see D5). Optional extras in `pyproject.toml`:
+`dev` (pytest, pytest-cov, hypothesis, ruff), `ref` (torch, CPU wheel), `viz` (matplotlib),
+`bench` (psutil). Graphviz is used only as the external `dot` binary if present; there is no Python
+graphviz dependency. No pickle anywhere in the package.
+
+**D3. Layout.** `src/` layout:
+
+```text
+src/diffcore/
+  __init__.py        public API re-exports
+  tensor.py          Tensor class, constructors, operator overloads
+  autograd.py        Function, Context, backward engine, grad mode (no_grad etc.)
+  _broadcast.py      unbroadcast()
+  random.py          global Generator, manual_seed
+  ops/               elementwise.py reduce.py linalg.py shape.py index.py activation.py conv.py
+  functional.py      dc.functional (imported as F): relu, softmax, cross_entropy, conv2d, dropout, ...
+  nn/                module.py (Module, Parameter, Sequential, ModuleList), layers.py, conv.py,
+                     norm.py, activations.py, losses.py, init.py
+  optim/             optimizer.py, sgd.py, adam.py (Adam, AdamW), lr_scheduler.py
+  data/              dataset.py, dataloader.py, mnist.py, synthetic.py
+  training.py        fit(), evaluate(), History, run record
+  metrics.py         accuracy, confusion_matrix, mse, mae, r2
+  serialization.py   save/load of state dicts (.npz + JSON metadata)
+  viz.py             computational graph to DOT / SVG
+  testing.py         gradcheck(), assert helpers used by tests
+tests/  unit/ gradcheck/ reference/ integration/ blind/
+examples/  benchmarks/  docs/  scripts/
+```
+
+Simplify only if a module ends up under ~40 lines; never add layers of abstraction.
+
+### Tensor
+
+**D4. Tensor storage.** `Tensor.data` is an `np.ndarray` (always an ndarray, 0-d for scalars).
+Attributes: `requires_grad: bool`, `grad: np.ndarray | None`, `_ctx: Function | None` (the node that
+produced it; `None` for leaves), `name: str | None` (debug/viz). Properties: `shape`, `ndim`, `dtype`,
+`size`, `is_leaf` (`_ctx is None`), `T`. Methods: `numpy()` (returns a copy), `item()`, `detach()`
+(shares data, no graph), `clone()` (copies data, differentiable), `retain_grad()`, `zero_()` is not
+provided (no in-place ops, D13). `grad` is a NumPy array, not a Tensor: higher-order differentiation is
+out of scope, and this keeps the engine simple. Document this difference from PyTorch.
+
+**D5. Dtypes and promotion.** Supported: float32, float64, int64, int32, bool. Float data built from
+Python floats or lists defaults to **float32** (torch default); `dtype=` overrides. Python ints and
+int lists become int64. NumPy arrays keep their dtype (float16 is converted to float32 with a warning).
+Binary ops follow NumPy 2 promotion: float32 op float64 -> float64; a Python scalar never upcasts a
+tensor (NEP 50). Only floating tensors may have `requires_grad=True`; requesting it on an integer or
+bool tensor raises `TypeError`. Comparison ops (`<`, `==`, ...) return bool tensors with no graph.
+
+**D6. Constructors.** `dc.tensor(data, dtype=None, requires_grad=False)`, `dc.Tensor(...)` (same),
+`dc.zeros`, `dc.ones`, `dc.full`, `dc.zeros_like`, `dc.ones_like`, `dc.arange`, `dc.eye`, `dc.rand`,
+`dc.randn`, `dc.randint`, `dc.from_numpy` (shares memory, documented). Random constructors use D21.
+
+**D7. Python protocol.** Operators: `+ - * / ** @`, unary `-`, reflected versions, comparisons.
+`__array_priority__ = 1000` so `ndarray + Tensor` dispatches to `Tensor.__radd__`. `__hash__` is
+identity-based (`object.__hash__`) even though `__eq__` is elementwise. `__bool__` works only for
+single-element tensors (else `ValueError`, like torch). `__len__` = first dim. `__repr__` shows data,
+dtype, `requires_grad` and the op name of `_ctx`.
+
+### Graph and autograd
+
+**D8. Graph representation: Function objects.** Each differentiable op is a subclass of
+`autograd.Function` with `forward(ctx, *arrays, **params) -> ndarray` and
+`backward(ctx, grad_out) -> tuple[ndarray | None, ...]` (one entry per tensor input). `Function.apply`
+unwraps Tensor inputs, runs forward on arrays, and, when grad mode is on and any input requires grad,
+creates a node holding: op name, parent tensors, `needs_input_grad` flags, and saved arrays
+(`ctx.save_for_backward`, plus plain attributes for shapes/params). Chosen over closures because ops
+get names (viz, repr, errors), saved state is explicit and can be freed, and each rule is unit-testable.
+Forward and backward logic for an op live in one class, one place.
+
+**D9. Backward engine.** `Tensor.backward(gradient=None, retain_graph=False)`:
+1. A non-scalar output requires `gradient` with exactly the output's shape and a floating dtype;
+   a scalar output defaults to ones. Calling on a tensor with `requires_grad=False` raises.
+2. Topological order by **iterative** DFS (no recursion; graphs of depth 10^5 must work), visiting each
+   node once.
+3. Upstream gradients accumulate in a dict keyed by `id(tensor)`; each node's `backward` runs once with
+   the total upstream gradient (so shared subgraphs are not re-traversed).
+4. Returned gradients for inputs with `needs_input_grad=False` are ignored; every returned gradient is
+   asserted to have its input's shape and is cast to its input's dtype.
+5. Leaf tensors with `requires_grad=True` get `grad += g` (allocate on first use). Gradients
+   **accumulate across backward calls** (torch semantics); `zero_grad` resets them.
+6. Non-leaf tensors keep `.grad` only if `retain_grad()` was called.
+7. With `retain_graph=False`, each visited node frees its saved arrays and is marked freed; a second
+   backward through a freed node raises `RuntimeError` with a message naming `retain_graph=True`.
+   Parent links and op names stay so the graph can still be visualised (D25).
+
+**D10. Unbroadcasting.** `_broadcast.unbroadcast(grad, shape)`: sum over leading axes that broadcasting
+added, then sum with `keepdims=True` over axes where `shape[i] == 1` and `grad.shape[i] != 1`; assert
+the result's shape equals `shape`. Every op whose forward broadcasts (all binary elementwise ops,
+`where`, matmul batch dims, `maximum/minimum`) must route each input gradient through it. Never rely on
+NumPy happening to produce the right shape.
+
+**D11. Grad mode.** A thread-local flag in `autograd`. `dc.no_grad()` (context manager and decorator),
+`dc.enable_grad()`, `dc.set_grad_enabled(bool)`, `dc.is_grad_enabled()`. With grad disabled,
+`Function.apply` builds no node and outputs have `requires_grad=False`. `Module.eval()` does **not**
+disable grad (torch semantics); docs explain the difference.
+
+**D12. Ops and gradient conventions.** Required differentiable ops:
+add, sub, mul, div, neg, pow (tensor ** scalar, scalar ** tensor, tensor ** tensor; the exponent
+gradient uses `log(base)` and is only meaningful for base > 0), exp, log, sqrt, abs, clip/clamp,
+maximum, minimum, where (grad to the two value branches), sum, mean, max, min (both with optional axis,
+keepdims), var, std (`correction=1` default, torch semantics), logsumexp, matmul (1-D, 2-D and batched
+with broadcast batch dims; 1-D operands promoted and squeezed like NumPy), dot, transpose (axes)/`.T`/
+swapaxes, reshape/view, flatten(start_dim, end_dim), squeeze, unsqueeze, expand/broadcast_to,
+concatenate/cat, stack, split, getitem (basic and advanced indexing; backward via `np.add.at` so
+repeated indices accumulate), relu, leaky_relu, sigmoid, tanh, softmax, log_softmax, dropout, conv2d,
+max_pool2d, avg_pool2d.
+Conventions at non-differentiable points, all matching torch and documented in a table:
+relu'(0)=0, abs'(0)=0, leaky_relu'(0)=slope, clip passes gradient 1 on the closed interval
+[min, max] and 0 outside, max/min **reductions** split the gradient evenly among tied maxima
+(torch `amax`), `maximum/minimum` of two tensors split ties 0.5/0.5 (torch), max_pool2d sends the
+gradient to one argmax per window. sqrt(0) gives an infinite gradient and log(x<=0) gives -inf/nan:
+reported, not clipped. Any op without a backward rule raises `NotImplementedError` if a gradient is
+requested through it. No claim of support for arbitrary NumPy functions.
+
+**D13. No in-place ops.** No `add_`, `+=` on tensors that require grad raises, and the docs say so.
+Optimizers update `param.data` in place outside the graph, under `no_grad`.
+
+**D14. Numerical stability.** Fused, stable ops instead of compositions:
+`logsumexp` (subtract max per axis; all -inf rows give -inf, not nan), `softmax` and `log_softmax`
+(max subtraction; backward `s * (g - sum(g*s))` and `g - softmax * sum(g)` respectively, i.e. the full
+Jacobian-vector product, never an elementwise derivative), `sigmoid` (piecewise:
+`1/(1+exp(-x))` for x >= 0, `exp(x)/(1+exp(x))` for x < 0), `binary_cross_entropy_with_logits`
+(`max(x,0) - x*y + log1p(exp(-|x|))`), `cross_entropy` (fused log_softmax + NLL; gradient
+`(softmax - onehot) / N` for mean reduction). `binary_cross_entropy` on probabilities clamps each log
+term at -100 (torch semantics, documented). `var` uses the two-pass formula (subtract mean first).
+No other silent clipping; no global epsilon added to logs.
+
+### Neural network layer
+
+**D15. Module system.** `nn.Module` with `__setattr__` that registers `Parameter` values in
+`_parameters`, `Module` values in `_modules`, and `register_buffer(name, ndarray)` for non-trainable
+state (BatchNorm running stats), all ordered dicts. Plain Tensors assigned as attributes are **not**
+registered. API: `forward`, `__call__`, `parameters()` (recursive, de-duplicated by identity so shared
+parameters appear once), `named_parameters()` (dotted names), `buffers()`, `named_buffers()`,
+`children()`, `modules()`, `train(mode=True)`, `eval()`, `training`, `zero_grad()`, `state_dict()`
+(parameters + buffers as NumPy copies, dotted names), `load_state_dict(state, strict=True)`,
+`num_parameters()`, `__repr__` tree. Containers: `Sequential` (also indexable, `len`), `ModuleList`.
+`Parameter` is a `Tensor` subclass that always requires grad and is a leaf.
+
+**D16. Layers.** `Linear(in, out, bias=True)` with weight shape `(out, in)` and torch's default init
+(weight and bias ~ U(-1/sqrt(in), 1/sqrt(in))). `Dropout(p)` inverted dropout (scale 1/(1-p) at
+train time, identity in eval; p=0 and p=1 handled). `BatchNorm1d(C, eps=1e-5, momentum=0.1,
+affine=True, track_running_stats=True)` for (N, C) input: training normalises with the biased batch
+variance and updates running_var with the unbiased one (torch); eval uses running stats; built from
+differentiable primitives. `LayerNorm(normalized_shape, eps=1e-5, elementwise_affine=True)` over the
+trailing dims. `Conv2d(in, out, kernel_size, stride=1, padding=0, bias=True)` NCHW, weight
+`(out, in, kh, kw)`, torch default init; dilation and groups are not supported and raise if passed.
+`MaxPool2d(kernel_size, stride=None, padding=0)`, `AvgPool2d(kernel_size, stride=None, padding=0)`
+(count_include_pad=True, torch default). `Flatten(start_dim=1)`. Activation modules: ReLU, LeakyReLU,
+Sigmoid, Tanh, Softmax(dim), LogSoftmax(dim). Every layer is also available in `functional`.
+
+**D17. Convolution implementation.** `conv2d` is one fused `Function`: pad, build the im2col view with
+`np.lib.stride_tricks.sliding_window_view`, contract with `np.tensordot`/`einsum`. Backward: weight
+gradient by contraction with the saved columns; input gradient by col2im implemented as a loop over the
+kh*kw kernel offsets, each iteration a vectorised strided add over the whole batch (no per-pixel Python
+loops). Pooling follows the same pattern. Memory note in docs: im2col expands input by kh*kw.
+
+**D18. Initialisation.** `nn.init`: `uniform_`, `normal_`, `constant_`, `zeros_`, `ones_`,
+`xavier_uniform_`, `xavier_normal_`, `kaiming_uniform_`, `kaiming_normal_` (mode fan_in/fan_out,
+nonlinearity relu/leaky_relu/linear/tanh/sigmoid), `calculate_gain`. All operate on `param.data` under
+no_grad and draw from D21's generator. Formulas match torch's documentation exactly.
+
+**D19. Losses.** `MSELoss`, `L1Loss` (gradient 0 at zero error, torch), `BCELoss` (probabilities),
+`BCEWithLogitsLoss` (optional `pos_weight`), `CrossEntropyLoss` (logits `(N, C)`; targets either int
+class indices `(N,)` or float probabilities `(N, C)`, e.g. one-hot; optional `weight`, no
+`ignore_index`, no label smoothing), `NLLLoss`. Reductions `'mean' | 'sum' | 'none'`. Shape and dtype
+mismatches raise `ValueError` with both shapes in the message; targets out of range raise.
+
+### Optimisation
+
+**D20. Optimizers (torch semantics, exact equations in docstrings).** Base `Optimizer(params, defaults)`
+with `param_groups` (list of dicts) so schedulers can change `lr`; `zero_grad(set_to_none=True)`;
+`step()`; `state_dict()` / `load_state_dict()` (state keyed by parameter index, arrays only).
+Parameters whose `grad is None` are skipped.
+- `SGD(lr, momentum=0, dampening=0, weight_decay=0, nesterov=False)`:
+  `g = g + wd*p`; if momentum: `buf = g` on the first step else `buf = mu*buf + (1-dampening)*g`;
+  `g = g + mu*buf` if nesterov else `buf`; `p -= lr*g`.
+- `Adam(lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=0)`: L2 style, `g = g + wd*p`;
+  `m = b1*m + (1-b1)*g`; `v = b2*v + (1-b2)*g*g`; `m_hat = m/(1-b1^t)`; `v_hat = v/(1-b2^t)`;
+  `p -= lr*m_hat/(sqrt(v_hat)+eps)`.
+- `AdamW(lr=1e-3, betas, eps, weight_decay=1e-2)`: decoupled, `p *= (1 - lr*wd)` first, then the Adam
+  update without L2. The docs explain why Adam(weight_decay) != AdamW.
+- `lr_scheduler`: `StepLR(step_size, gamma)`, `ExponentialLR(gamma)`, `CosineAnnealingLR(T_max,
+  eta_min=0)` (closed form), each with `step()`, `get_last_lr()`, `state_dict()`.
+
+**D21. Randomness.** `diffcore.random` holds one module-level `np.random.Generator` (PCG64).
+`dc.manual_seed(seed)` reseeds it. Every random draw in the package (init, rand/randn, dropout masks,
+DataLoader shuffling unless given its own seed, synthetic data) uses it or an explicitly passed
+`np.random.Generator`. Never `np.random.seed` or the legacy global state. Note: DiffCore cannot
+reproduce torch's random streams; reference tests copy weights and inputs, never seeds.
+
+### Data, training, persistence
+
+**D22. Data.** `Dataset` (abstract `__len__`, `__getitem__`), `TensorDataset(*arrays_or_tensors)`
+(equal first dims checked), `DataLoader(dataset, batch_size=1, shuffle=False, drop_last=False,
+seed=None, transform=None)`. Fast path: for `TensorDataset`, batches index the arrays with the batch's
+index vector (no per-sample Python loop). Shuffling: one `Generator(seed)` per loader, a fresh
+permutation per epoch, so epoch k is deterministic for a given seed. Yields `(Tensor x, Tensor y)`;
+float features as float32, class targets as int64. No multiprocessing.
+
+**D23. MNIST.** `dc.data.load_mnist(root=None, split='train'|'test', normalize=True, flatten=True,
+download=True)`; cache dir `$DIFFCORE_DATA` or `~/.cache/diffcore/mnist`. Primary source the four IDX
+gzip files at `https://ossci-datasets.s3.amazonaws.com/mnist/`; fallback
+`https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz` (loaded with
+`allow_pickle=False`). Pinned SHA-256 for every file, verified after download and on load; the
+agent computes them from a real download and cross-checks MD5s against the list in torchvision's
+`mnist.py` source, recording both in the code. Download to a temp file and rename atomically; never
+commit data. Normalisation constants (mean 0.1307, std 0.3081) are applied after scaling to [0,1].
+Validation: the last 5,000 training images (fixed) form the validation split used for every
+hyperparameter choice; the test set is evaluated once per reported run. `synthetic.py` provides
+deterministic small datasets (regression, blobs, XOR, spirals, fake 28x28 digits) for CI and offline
+tests.
+
+**D24. Serialization.** `dc.save(state_dict, path)` writes `.npz` (uncompressed) with one array per
+dotted name plus a `__diffcore_meta__` entry: a uint8 array holding UTF-8 JSON
+`{format_version: 1, diffcore_version, dtypes, shapes, kind: "module"|"optimizer"}`. `dc.load(path)`
+uses `np.load(allow_pickle=False)` and validates the metadata. Convenience `Module.save(path)` /
+`Module.load(path, strict=True)`. `load_state_dict` reports all missing keys, unexpected keys, shape
+mismatches and dtype mismatches in one error. Optimizer state is saved the same way (step counts as
+int64 arrays). `FORMAT_VERSION` is a constant bumped whenever the layout changes.
+
+**D25. Graph visualisation.** `dc.viz.to_dot(tensor, show_data=False, show_grad=True, max_elems=6)`
+returns a DOT string built in pure Python: parameter leaves, input leaves, intermediate tensors and op
+nodes styled differently; labels carry name, shape, dtype, optional small values and gradients.
+`dc.viz.render(tensor, path, format='svg')` calls the `dot` binary if found, else writes `.dot` and
+raises a clear error naming the install command. Works after `backward()` because parent links survive
+graph freeing (D9).
+
+**D26. Training utilities.** `training.fit(model, train_loader, loss_fn, optimizer, epochs,
+val_loader=None, metrics=(), scheduler=None, log_every=None) -> History` and
+`training.evaluate(model, loader, loss_fn, metrics)`. `fit` switches train/eval modes, uses `no_grad`
+for validation, records per-epoch loss, metrics and wall time, and prints one line per epoch.
+`training.run_record(...)` writes JSON with hyperparameters, seed, `repr(model)`, parameter count,
+init scheme, Python/NumPy/DiffCore versions, platform, CPU model and BLAS info. Users can always write
+the raw loop instead; examples show both.
+
+### Verification and benchmarks
+
+**D27. Tolerances.** gradcheck in float64, central differences, eps=1e-6, pass if
+`|a - n| <= atol + rtol*|n|` with atol=1e-6, rtol=1e-4 elementwise; report max abs and max rel error.
+Torch reference tests: float64 `rtol=1e-10, atol=1e-12` for forward values and gradients of single ops
+(looser, `rtol=1e-7`, for fused multi-step ops and optimizer trajectories of 20 steps); float32
+`rtol=1e-5, atol=1e-6`. Any loosening needs a comment explaining why.
+
+**D28. Test layout and markers.** `tests/unit` (no torch), `tests/gradcheck` (no torch),
+`tests/integration` (small deterministic training, no torch, no network), `tests/reference` and
+`tests/blind` (use `pytest.importorskip("torch")`, marker `reference`), marker `slow` for anything over
+~10 s, marker `network` for real downloads. `make check` = ruff check + ruff format --check +
+`pytest -m "not reference and not slow and not network"`; `make ref`; `make slow`; `make all-tests`.
+Hypothesis drives broadcasting and shape tests with bounded sizes. A **memory-budget test** trains 200
+steps and asserts (a) no previous iteration's loss graph is reachable (weakref is dead) and (b)
+tracemalloc peak after step 200 is within 10% of after step 20.
+
+**D29. CI.** GitHub Actions: job `core` on Python 3.11 and 3.12 runs `make check` without torch;
+job `reference` installs the CPU torch wheel from `https://download.pytorch.org/whl/cpu` and runs
+`make ref`. No dataset download in CI.
+
+**D30. Benchmarks.** Scripts in `benchmarks/`, each writing raw JSON to
+`benchmarks/results/<UTC timestamp>/` with the environment block (CPU, OS, Python, NumPy, torch, BLAS
+from `np.show_config(mode='dicts')`, thread settings). Threads pinned with `OMP_NUM_THREADS`,
+`OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS` and `torch.set_num_threads`, run once at 1 thread and once at
+the machine default. Microbenchmarks: 5 warm-up runs, then `timeit` repeats, median and IQR reported.
+Training comparisons: N=3 runs. Memory: tracemalloc peak for DiffCore, RSS via psutil for both.
+`BENCHMARK_RESULTS.md` quotes only numbers present in committed raw output files.
+
+**D31. Attribution and originality.** Code is written for this project, not copied. Influences are
+credited in this file's Acknowledgements section: PyTorch (API and semantics), DeZero (Function object
+design), micrograd (topological sort idea), CMU 10-414 Needle (module design), NumPy broadcasting docs.
+
+---
+
+## Later decisions
+
+(Append as D32, D33, ... with date, reason and rejected alternatives.)
+
+## Acknowledgements
+
+See D31.
