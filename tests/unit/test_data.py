@@ -134,12 +134,60 @@ def test_seeded_loader_ignores_global_stream() -> None:
 
 
 # ------------------------------------------------------------------ dtypes and transforms
-def test_dtype_casting() -> None:
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        (np.float64, np.float64),
+        (np.float32, np.float32),
+        (np.float16, np.float32),
+        (np.int32, np.int64),
+        (np.int64, np.int64),
+        (np.int16, np.int64),
+        (np.uint8, np.int64),
+        (np.bool_, np.bool_),
+    ],
+)
+def test_batch_dtypes(src: type, expected: type) -> None:
+    """D58: floating arrays keep their dtype (float16 -> float32), integers -> int64, bool kept."""
+    values = np.arange(4).reshape(4, 1) % 2
+    ds = TensorDataset(values.astype(src), values[:, 0].astype(src))
+    for loader in (DataLoader(ds, batch_size=3), DataLoader(_Generic(ds), batch_size=3)):
+        for x, y in loader:
+            assert (x.dtype, y.dtype) == (expected, expected)
+            np.testing.assert_array_equal(x.data[:, 0], y.data)
+
+
+class _Generic(Dataset):
+    """Per-sample path over a TensorDataset's arrays (not the TensorDataset fast path)."""
+
+    def __init__(self, ds: TensorDataset) -> None:
+        self.ds = ds
+
+    def __len__(self) -> int:
+        return len(self.ds)
+
+    def __getitem__(self, index: int):  # type: ignore[no-untyped-def]
+        return self.ds[index]
+
+
+def test_mixed_dtypes_in_one_batch() -> None:
     ds = TensorDataset(
         np.ones((4, 2), np.float64), np.arange(4, dtype=np.int32), np.zeros(4, dtype=bool)
     )
     x, y, m = next(iter(DataLoader(ds, batch_size=4)))
-    assert (x.dtype, y.dtype, m.dtype) == (np.float32, np.int64, np.bool_)
+    assert (x.dtype, y.dtype, m.dtype) == (np.float64, np.int64, np.bool_)
+
+
+def test_transform_output_dtype_rules() -> None:
+    """D47 + D58: the transform sees the cast feature batch; its float64 output is kept."""
+    seen = []
+    loader = DataLoader(
+        TensorDataset(np.ones((4, 2), np.float32), np.arange(4, dtype=np.int32)),
+        batch_size=2,
+        transform=lambda x: (seen.append(x.dtype), x.astype(np.float64))[1],
+    )
+    x, y = next(iter(loader))
+    assert seen == [np.float32] and x.dtype == np.float64 and y.dtype == np.int64
 
 
 def test_batches_do_not_alias_dataset() -> None:
@@ -184,7 +232,7 @@ def test_generic_dataset_is_collated() -> None:
     batches = list(DataLoader(Squares(), batch_size=3, shuffle=True, seed=0))
     assert [b[0].shape for b in batches] == [(3, 2), (3, 2), (1, 2)]
     for x, y in batches:
-        assert x.dtype == np.float32 and y.dtype == np.int64
+        assert x.dtype == np.float64 and y.dtype == np.int64  # D58: float64 samples stay float64
         np.testing.assert_array_equal(x.data[:, 1], x.data[:, 0] ** 2)
         np.testing.assert_array_equal(y.data, x.data[:, 0].astype(np.int64) % 2)
 

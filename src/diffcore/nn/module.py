@@ -230,10 +230,13 @@ class Module:
             out[name] = b.copy()
         return out
 
-    def load_state_dict(self, state_dict: dict[str, Any], strict: bool = True) -> None:
+    def load_state_dict(
+        self, state_dict: dict[str, Any], strict: bool = True
+    ) -> tuple[list[str], list[str]]:
         """Copy arrays into parameters and buffers. Missing keys, unexpected keys, shape and
         dtype mismatches are all reported in one error; with ``strict=False`` only key mismatches
-        are tolerated (D24).
+        are tolerated (D24). Returns ``(missing_keys, unexpected_keys)`` (D46, torch), both empty
+        after a successful strict load.
 
         Raises ``RuntimeError`` (torch). Values may be ndarrays or Tensors; dtypes are never
         cast silently. Data is copied in place, so parameter identities (and optimizers holding
@@ -281,6 +284,7 @@ class Module:
             )
         for key, arr in sources.items():
             targets[key][...] = arr
+        return missing, unexpected
 
     def save(self, path: str | PathLike[str]) -> None:
         """Write ``state_dict()`` to an ``.npz`` file with ``diffcore.save`` (D24)."""

@@ -350,7 +350,8 @@ def test_load_non_strict_tolerates_keys_only() -> None:
     sd = nn.Linear(2, 2).state_dict()
     del sd["bias"]
     sd["extra"] = np.zeros(1)
-    model.load_state_dict(sd, strict=False)
+    assert model.load_state_dict(sd, strict=False) == (["bias"], ["extra"])  # D46
     np.testing.assert_array_equal(model.weight.data, sd["weight"])
+    assert model.load_state_dict(nn.Linear(2, 2).state_dict()) == ([], [])
     sd["weight"] = np.zeros((3, 3), np.float32)
     assert "size mismatch" in _error(model, sd, strict=False)

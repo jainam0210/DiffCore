@@ -17,11 +17,14 @@ __all__ = ["DataLoader"]
 
 
 class DataLoader:
-    """Iterate a dataset in batches, yielding ``(x, y)`` Tensors: float features as float32,
-    class targets as int64 (torch ``DataLoader`` without workers, D22). With ``shuffle`` one
-    ``np.random.Generator(seed)`` per loader draws a fresh permutation each epoch, so epoch k
-    is deterministic for a given seed (D21 global generator when ``seed`` is None).
-    ``drop_last`` drops an incomplete final batch; ``transform`` maps each feature batch."""
+    """Iterate a dataset in batches, yielding ``(x, y)`` Tensors (torch ``DataLoader`` without
+    workers, D22). Floating arrays keep their dtype (float32 stays float32, float64 stays
+    float64; float16, which Tensors do not hold, becomes float32), integer arrays become int64
+    and bool stays bool (D58). With ``shuffle`` one ``np.random.Generator(seed)`` per loader
+    draws a fresh permutation each epoch, so epoch k is deterministic for a given seed (D21
+    global generator when ``seed`` is None).
+    ``drop_last`` drops an incomplete final batch. ``transform`` runs once per batch on the
+    feature array (the first field); targets are never transformed (D47)."""
 
     def __init__(
         self,
@@ -81,9 +84,10 @@ class DataLoader:
 
 
 def _cast(arr: Any) -> np.ndarray:
-    """D22 batch dtypes: floating -> float32, integer -> int64, bool unchanged."""
+    """D58 batch dtypes: float32/float64 unchanged, float16 -> float32 (explicit, D39),
+    integer -> int64, bool unchanged."""
     arr = np.asarray(arr)
-    if arr.dtype.kind == "f" and arr.dtype != np.float32:
+    if arr.dtype == np.float16:
         return arr.astype(np.float32)
     if arr.dtype.kind in "iu" and arr.dtype != np.int64:
         return arr.astype(np.int64)
