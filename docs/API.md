@@ -2,7 +2,8 @@
 
 This page lists the frozen public surface. Signatures are enforced by `tests/unit/test_api_surface.py`;
 semantics are in each docstring and in `docs/DESIGN_DECISIONS.md`. **Built** means implemented and tested
-in step 1, or in step 2 lane A (conventions in `docs/OPS.md`). Everything else is a stub that raises `NotImplementedError("<name>: implemented in step 2/3")`.
+in step 1, in step 2 lane A (ops and functional; conventions in `docs/OPS.md`) or in step 2 lane B (nn, optim,
+data, serialization, training, metrics). Everything else is a stub that raises `NotImplementedError("<name>: implemented in step 2/3")`.
 Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax(dim)`, `LogSoftmax(dim)` and
 `flatten(start_dim, end_dim)`.
 
@@ -28,7 +29,7 @@ Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax
 | Shape | `swapaxes flatten squeeze unsqueeze broadcast_to cat concatenate stack split` | Built |
 | Activations | `relu` | Built |
 | Activations | `sigmoid tanh softmax log_softmax` | Built |
-| Persistence | `save(state_dict, path, *, kind='module')`, `load(path)` | Stub |
+| Persistence | `save(state_dict, path, *, kind='module')`, `load(path)` | Built |
 
 ## `diffcore.autograd`
 
@@ -42,26 +43,26 @@ plus the grad-mode names above. **Built.**
 binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
 **Stub:** `conv2d max_pool2d avg_pool2d batch_norm layer_norm`.
 
-## `diffcore.nn` (all stubs)
+## `diffcore.nn`
 
-`Module` (`forward __call__ register_buffer parameters named_parameters buffers named_buffers children
-modules train eval zero_grad state_dict load_state_dict num_parameters save load`), `Parameter`,
-`Sequential`, `ModuleList`, `Linear`, `Dropout`, `Flatten`, `BatchNorm1d`, `LayerNorm`, `Conv2d`,
-`MaxPool2d`, `AvgPool2d`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax`, `LogSoftmax`, `MSELoss`,
-`L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`, `NLLLoss`.
+**Built:** `Module` (`forward __call__ register_buffer parameters named_parameters buffers named_buffers
+children modules train eval zero_grad state_dict load_state_dict num_parameters save load`), `Parameter`,
+`Sequential`, `ModuleList`, `Linear`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax`, `LogSoftmax`,
+`MSELoss`, `L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`, `NLLLoss`.
 `nn.init`: `calculate_gain uniform_ normal_ constant_ zeros_ ones_ xavier_uniform_ xavier_normal_
 kaiming_uniform_ kaiming_normal_`.
+**Stub:** `Dropout`, `Flatten`, `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
 
-## `diffcore.optim` (all stubs)
+## `diffcore.optim` (Built)
 
 `Optimizer(params, defaults)`, `SGD`, `Adam`, `AdamW`; `optim.lr_scheduler`: `LRScheduler`, `StepLR`,
 `ExponentialLR`, `CosineAnnealingLR`.
 
-## `diffcore.data` (all stubs)
+## `diffcore.data`
 
-`Dataset`, `TensorDataset`, `DataLoader`, `load_mnist(split='train', root=None, normalize=True,
-flatten=True, download=True)` (D33); `data.synthetic`: `make_regression make_blobs make_xor make_spirals
-make_fake_digits`.
+**Built:** `Dataset`, `TensorDataset`, `DataLoader`; `data.synthetic`: `make_regression make_blobs make_xor
+make_spirals make_fake_digits`.
+**Stub:** `load_mnist(split='train', root=None, normalize=True, flatten=True, download=True)` (D33).
 
 ## Other modules
 
@@ -69,8 +70,8 @@ make_fake_digits`.
 |---|---|---|
 | `diffcore.random` | `manual_seed`, `get_generator` | Built |
 | `diffcore.testing` | `gradcheck`, `GradcheckResult`, `GradcheckError`, `assert_close`, `FLOAT64_TOL`, `FLOAT64_FUSED_TOL`, `FLOAT32_TOL` | Built |
-| `diffcore.serialization` | `FORMAT_VERSION`, `save`, `load` | Stub |
+| `diffcore.serialization` | `FORMAT_VERSION`, `save`, `load` | Built |
 | `diffcore.viz` | `to_dot`, `render` | Stub |
-| `diffcore.training` | `History`, `fit`, `evaluate`, `run_record` | Stub (`History` is a plain dataclass) |
-| `diffcore.metrics` | `accuracy`, `confusion_matrix`, `mse`, `mae`, `r2` | Stub |
+| `diffcore.training` | `History`, `fit`, `evaluate`, `run_record` | Built |
+| `diffcore.metrics` | `accuracy`, `confusion_matrix`, `mse`, `mae`, `r2` | Built |
 | `diffcore._broadcast` | `unbroadcast(grad, shape)` (internal, used by every rule) | Built |

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import math
+import operator
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from diffcore.data.dataset import Dataset
-from diffcore.tensor import Tensor
+import numpy as np
+
+from diffcore import random as _random
+from diffcore.data.dataset import Dataset, TensorDataset
+from diffcore.tensor import Tensor, from_numpy
 
 __all__ = ["DataLoader"]
 
@@ -27,12 +32,59 @@ class DataLoader:
         seed: int | None = None,
         transform: Callable[[Any], Any] | None = None,
     ) -> None:
-        raise NotImplementedError("DataLoader: implemented in step 2/3")
+        if not isinstance(dataset, Dataset):
+            raise TypeError(f"dataset must be a Dataset, got {type(dataset).__name__}")
+        try:
+            batch_size = operator.index(batch_size)
+        except TypeError:
+            raise TypeError(f"batch_size must be an int, got {batch_size!r}") from None
+        if batch_size < 1:
+            raise ValueError(f"batch_size must be positive, got {batch_size}")
+        self.dataset = dataset
+        self.batch_size = batch_size
+        self.shuffle = shuffle
+        self.drop_last = drop_last
+        self.seed = seed
+        self.transform = transform
+        # One generator per loader: epoch k draws the k-th permutation of its stream (D22).
+        self._generator = None if seed is None else np.random.Generator(np.random.PCG64(seed))
+
+    def _order(self) -> np.ndarray:
+        n = len(self.dataset)
+        if not self.shuffle:
+            return np.arange(n)
+        gen = _random.get_generator() if self._generator is None else self._generator
+        return gen.permutation(n)
+
+    def _fetch(self, idx: np.ndarray) -> tuple[np.ndarray, ...]:
+        if isinstance(self.dataset, TensorDataset):  # fast path: one fancy index per array
+            return tuple(a[idx] for a in self.dataset.arrays)
+        samples = [self.dataset[int(i)] for i in idx]
+        if not isinstance(samples[0], tuple | list):
+            return (np.stack([np.asarray(s) for s in samples]),)
+        return tuple(np.stack([np.asarray(s[k]) for s in samples]) for k in range(len(samples[0])))
 
     def __iter__(self) -> Iterator[tuple[Tensor, ...]]:
         """Yield one epoch of batches."""
-        raise NotImplementedError("DataLoader.__iter__: implemented in step 2/3")
+        order = self._order()
+        for b in range(len(self)):
+            idx = order[b * self.batch_size : (b + 1) * self.batch_size]
+            fields = [_cast(a) for a in self._fetch(idx)]
+            if self.transform is not None:
+                fields[0] = self.transform(fields[0])
+            yield tuple(f if isinstance(f, Tensor) else from_numpy(_cast(f)) for f in fields)
 
     def __len__(self) -> int:
         """Number of batches per epoch."""
-        raise NotImplementedError("DataLoader.__len__: implemented in step 2/3")
+        n = len(self.dataset)
+        return n // self.batch_size if self.drop_last else math.ceil(n / self.batch_size)
+
+
+def _cast(arr: Any) -> np.ndarray:
+    """D22 batch dtypes: floating -> float32, integer -> int64, bool unchanged."""
+    arr = np.asarray(arr)
+    if arr.dtype.kind == "f" and arr.dtype != np.float32:
+        return arr.astype(np.float32)
+    if arr.dtype.kind in "iu" and arr.dtype != np.int64:
+        return arr.astype(np.int64)
+    return arr

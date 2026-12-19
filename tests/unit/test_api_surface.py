@@ -17,7 +17,7 @@ import pytest
 
 import diffcore as dc
 from diffcore import functional as F
-from diffcore import nn, optim
+from diffcore import nn
 
 # Modules whose public names are frozen; None means "everything in __all__".
 MODULES: dict[str, list[str] | None] = {
@@ -490,11 +490,6 @@ STUB_CALLS: dict[str, Callable[[], Any]] = {
     "avg_pool2d": lambda: F.avg_pool2d(dc.ones(1, 1, 2, 2), 2),
     "batch_norm": lambda: F.batch_norm(_t(), None, None, training=True),
     "layer_norm": lambda: F.layer_norm(_t(), 2),
-    "Parameter": lambda: nn.Parameter(np.ones(2)),
-    "Module": lambda: nn.Module(),
-    "Sequential": lambda: nn.Sequential(),
-    "ModuleList": lambda: nn.ModuleList(),
-    "Linear": lambda: nn.Linear(2, 3),
     "Dropout": lambda: nn.Dropout(),
     "Flatten": lambda: nn.Flatten(),
     "BatchNorm1d": lambda: nn.BatchNorm1d(2),
@@ -502,62 +497,9 @@ STUB_CALLS: dict[str, Callable[[], Any]] = {
     "Conv2d": lambda: nn.Conv2d(1, 1, 3),
     "MaxPool2d": lambda: nn.MaxPool2d(2),
     "AvgPool2d": lambda: nn.AvgPool2d(2),
-    "ReLU": lambda: nn.ReLU(),
-    "LeakyReLU": lambda: nn.LeakyReLU(),
-    "Sigmoid": lambda: nn.Sigmoid(),
-    "Tanh": lambda: nn.Tanh(),
-    "Softmax": lambda: nn.Softmax(1),
-    "LogSoftmax": lambda: nn.LogSoftmax(1),
-    "MSELoss": lambda: nn.MSELoss(),
-    "L1Loss": lambda: nn.L1Loss(),
-    "BCELoss": lambda: nn.BCELoss(),
-    "BCEWithLogitsLoss": lambda: nn.BCEWithLogitsLoss(),
-    "CrossEntropyLoss": lambda: nn.CrossEntropyLoss(),
-    "NLLLoss": lambda: nn.NLLLoss(),
-    "calculate_gain": lambda: nn.init.calculate_gain("relu"),
-    "uniform_": lambda: nn.init.uniform_(_t()),
-    "normal_": lambda: nn.init.normal_(_t()),
-    "constant_": lambda: nn.init.constant_(_t(), 1.0),
-    "zeros_": lambda: nn.init.zeros_(_t()),
-    "ones_": lambda: nn.init.ones_(_t()),
-    "xavier_uniform_": lambda: nn.init.xavier_uniform_(_t()),
-    "xavier_normal_": lambda: nn.init.xavier_normal_(_t()),
-    "kaiming_uniform_": lambda: nn.init.kaiming_uniform_(_t()),
-    "kaiming_normal_": lambda: nn.init.kaiming_normal_(_t()),
-    "Optimizer": lambda: optim.Optimizer([_t()], {}),
-    "SGD": lambda: optim.SGD([_t()], lr=0.1),
-    "Adam": lambda: optim.Adam([_t()]),
-    "AdamW": lambda: optim.AdamW([_t()]),
-    "LRScheduler": lambda: optim.lr_scheduler.LRScheduler(None),  # type: ignore[arg-type]
-    "StepLR": lambda: optim.lr_scheduler.StepLR(None, 1),  # type: ignore[arg-type]
-    "ExponentialLR": lambda: optim.lr_scheduler.ExponentialLR(None, 0.9),  # type: ignore[arg-type]
-    "CosineAnnealingLR": lambda: optim.lr_scheduler.CosineAnnealingLR(None, 10),  # type: ignore[arg-type]
-    "TensorDataset": lambda: dc.data.TensorDataset(np.ones(2)),
-    "Dataset.__len__": lambda: len(dc.data.Dataset()),
-    "DataLoader": lambda: dc.data.DataLoader(dc.data.Dataset()),
     "load_mnist": lambda: dc.data.load_mnist("train", download=False),
-    "make_regression": lambda: dc.data.synthetic.make_regression(),
-    "make_blobs": lambda: dc.data.synthetic.make_blobs(),
-    "make_xor": lambda: dc.data.synthetic.make_xor(),
-    "make_spirals": lambda: dc.data.synthetic.make_spirals(),
-    "make_fake_digits": lambda: dc.data.synthetic.make_fake_digits(),
-    "save": lambda: dc.save({}, "unused.npz"),
-    "load": lambda: dc.load("unused.npz"),
     "to_dot": lambda: dc.viz.to_dot(_t()),
     "render": lambda: dc.viz.render(_t(), "unused.svg"),
-    "fit": lambda: dc.training.fit(None, None, None, None, 1),  # type: ignore[arg-type]
-    "evaluate": lambda: dc.training.evaluate(None, None, None),  # type: ignore[arg-type]
-    "run_record": lambda: dc.training.run_record(
-        "unused.json",
-        model=None,
-        hyperparameters={},
-        seed=0,  # type: ignore[arg-type]
-    ),
-    "accuracy": lambda: dc.metrics.accuracy(np.ones(2), np.ones(2)),
-    "confusion_matrix": lambda: dc.metrics.confusion_matrix(np.ones(2), np.ones(2)),
-    "mse": lambda: dc.metrics.mse(np.ones(2), np.ones(2)),
-    "mae": lambda: dc.metrics.mae(np.ones(2), np.ones(2)),
-    "r2": lambda: dc.metrics.r2(np.ones(2), np.ones(2)),
 }
 
 

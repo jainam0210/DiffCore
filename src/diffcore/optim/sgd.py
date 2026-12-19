@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from diffcore.autograd import no_grad
 from diffcore.optim.optimizer import Optimizer
 from diffcore.tensor import Tensor
 
@@ -26,8 +27,41 @@ class SGD(Optimizer):
         weight_decay: float = 0.0,
         nesterov: bool = False,
     ) -> None:
-        raise NotImplementedError("SGD: implemented in step 2/3")
+        if lr < 0.0:
+            raise ValueError(f"invalid learning rate: {lr}")
+        if momentum < 0.0:
+            raise ValueError(f"invalid momentum value: {momentum}")
+        if weight_decay < 0.0:
+            raise ValueError(f"invalid weight_decay value: {weight_decay}")
+        if nesterov and (momentum <= 0 or dampening != 0):
+            raise ValueError("Nesterov momentum requires a momentum and zero dampening")
+        defaults = {
+            "lr": lr,
+            "momentum": momentum,
+            "dampening": dampening,
+            "weight_decay": weight_decay,
+            "nesterov": nesterov,
+        }
+        super().__init__(params, defaults)
 
     def step(self) -> None:
         """Apply one SGD update."""
-        raise NotImplementedError("SGD.step: implemented in step 2/3")
+        with no_grad():
+            for group, idx, p in self._indexed():
+                if p.grad is None:
+                    continue
+                lr, mu = group["lr"], group["momentum"]
+                wd, damp = group["weight_decay"], group["dampening"]
+                g = p.grad
+                if wd != 0:
+                    g = g + wd * p.data
+                if mu != 0:
+                    state = self.state.setdefault(idx, {})
+                    buf = state.get("momentum_buffer")
+                    if buf is None:
+                        buf = state["momentum_buffer"] = g.copy()
+                    else:
+                        buf *= mu
+                        buf += (1 - damp) * g
+                    g = g + mu * buf if group["nesterov"] else buf
+                p.data += -lr * g
