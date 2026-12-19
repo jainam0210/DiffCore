@@ -1,0 +1,511 @@
+{
+  "environment": {
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43"
+  },
+  "cases": [
+    {
+      "id": "softmax_big_logits",
+      "op": "softmax",
+      "description": "logits +-1e4",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        -0.0,
+        -0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_softmax_family_big_logits",
+      "naive_value": [
+        "nan",
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "softmax_big_logits_f64",
+      "op": "softmax",
+      "description": "logits +-1e4 (float64)",
+      "dtype": "float64",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        -0.0,
+        -0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_softmax_family_big_logits",
+      "naive_value": [
+        "nan",
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "log_softmax_big_logits",
+      "op": "log_softmax",
+      "description": "logits +-1e4",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        0.0,
+        -10000.0,
+        -20000.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_softmax_family_big_logits",
+      "naive_value": [
+        "nan",
+        "-inf",
+        "-inf"
+      ]
+    },
+    {
+      "id": "logsumexp_big",
+      "op": "logsumexp",
+      "description": "two logits of 1e4",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          10000.0
+        ]
+      ],
+      "value": [
+        10000.693359375
+      ],
+      "grad_of_first_output": [
+        0.4998939037322998,
+        0.4998939037322998
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_logsumexp_big_and_neg_inf",
+      "naive_value": [
+        "inf"
+      ]
+    },
+    {
+      "id": "logsumexp_all_neg_inf",
+      "op": "logsumexp",
+      "description": "row of all -inf",
+      "dtype": "float64",
+      "inputs": [
+        [
+          "-inf",
+          "-inf",
+          "-inf"
+        ]
+      ],
+      "value": [
+        "-inf"
+      ],
+      "grad_of_first_output": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_logsumexp_big_and_neg_inf",
+      "naive_value": [
+        "-inf"
+      ]
+    },
+    {
+      "id": "softmax_all_neg_inf",
+      "op": "softmax",
+      "description": "row of all -inf",
+      "dtype": "float64",
+      "inputs": [
+        [
+          "-inf",
+          "-inf",
+          "-inf"
+        ]
+      ],
+      "value": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "grad_of_first_output": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_softmax_family_non_finite_rows",
+      "naive_value": [
+        "nan",
+        "nan",
+        "nan"
+      ]
+    },
+    {
+      "id": "log_softmax_partial_neg_inf",
+      "op": "log_softmax",
+      "description": "row with some -inf (masked logits)",
+      "dtype": "float64",
+      "inputs": [
+        [
+          "-inf",
+          0.0,
+          1.0
+        ]
+      ],
+      "value": [
+        "-inf",
+        -1.3132616875182228,
+        -0.31326168751822286
+      ],
+      "grad_of_first_output": [
+        1.0,
+        -0.2689414213699951,
+        -0.7310585786300049
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_softmax_family_non_finite_rows",
+      "naive_value": [
+        "-inf",
+        -1.3132616875182228,
+        -0.3132616875182228
+      ]
+    },
+    {
+      "id": "sigmoid_big",
+      "op": "sigmoid",
+      "description": "inputs +-1e4",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        1.0,
+        0.5,
+        0.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_sigmoid_tanh_big_inputs",
+      "naive_value": [
+        1.0,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": "tanh_big",
+      "op": "tanh",
+      "description": "inputs +-1e4",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        1.0,
+        0.0,
+        -1.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_sigmoid_tanh_big_inputs"
+    },
+    {
+      "id": "bce_logits_big",
+      "op": "binary_cross_entropy_with_logits",
+      "description": "logits +-1e4, targets 1, 0, 1",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ],
+        [
+          1.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "value": [
+        0.0,
+        0.6931471824645996,
+        10000.0
+      ],
+      "grad_of_first_output": [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_bce_with_logits_big_logits",
+      "naive_value": [
+        "nan",
+        0.6931471824645996,
+        "inf"
+      ]
+    },
+    {
+      "id": "cross_entropy_big",
+      "op": "cross_entropy",
+      "description": "logits [[1e4, 0, -1e4]], target 2",
+      "dtype": "float32",
+      "inputs": [
+        [
+          10000.0,
+          0.0,
+          -10000.0
+        ]
+      ],
+      "value": [
+        20000.0
+      ],
+      "grad_of_first_output": [
+        1.0,
+        0.0,
+        -1.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_cross_entropy_big_logits",
+      "naive_value": [
+        "inf"
+      ]
+    },
+    {
+      "id": "bce_prob_edges",
+      "op": "binary_cross_entropy",
+      "description": "p = 0, 1 with the wrong target",
+      "dtype": "float64",
+      "inputs": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      "value": [
+        100.0,
+        100.0
+      ],
+      "grad_of_first_output": [
+        -1000000003995.8029,
+        0.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_bce_probability_edges",
+      "naive_value": [
+        "inf",
+        "inf"
+      ]
+    },
+    {
+      "id": "log_near_zero",
+      "op": "log",
+      "description": "0, 1e-300, -1",
+      "dtype": "float64",
+      "inputs": [
+        [
+          0.0,
+          1e-300,
+          -1.0
+        ]
+      ],
+      "value": [
+        "-inf",
+        -690.7755278982137,
+        "nan"
+      ],
+      "grad_of_first_output": [
+        "inf",
+        0.0,
+        -0.0
+      ],
+      "warnings": [
+        "divide by zero encountered in divide",
+        "divide by zero encountered in log",
+        "invalid value encountered in log"
+      ],
+      "test": "tests/unit/test_stability.py::test_log_sqrt_near_zero"
+    },
+    {
+      "id": "sqrt_near_zero",
+      "op": "sqrt",
+      "description": "0, 1e-300, -1",
+      "dtype": "float64",
+      "inputs": [
+        [
+          0.0,
+          1e-300,
+          -1.0
+        ]
+      ],
+      "value": [
+        0.0,
+        1e-150,
+        "nan"
+      ],
+      "grad_of_first_output": [
+        "inf",
+        0.0,
+        "nan"
+      ],
+      "warnings": [
+        "invalid value encountered in sqrt"
+      ],
+      "test": "tests/unit/test_stability.py::test_log_sqrt_near_zero"
+    },
+    {
+      "id": "var_large_offset",
+      "op": "var",
+      "description": "1e9 + [0, 1, 2] (two-pass)",
+      "dtype": "float64",
+      "inputs": [
+        [
+          1000000000.0,
+          1000000001.0,
+          1000000002.0
+        ]
+      ],
+      "value": [
+        1.0
+      ],
+      "grad_of_first_output": [
+        -1.0,
+        0.0,
+        1.0
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_var_two_pass",
+      "naive_value": [
+        0.0
+      ]
+    },
+    {
+      "id": "exp_overflow",
+      "op": "exp",
+      "description": "exp(89) and exp(710) overflow float32 to inf",
+      "dtype": "float32",
+      "inputs": [
+        [
+          89.0,
+          710.0
+        ]
+      ],
+      "value": [
+        "inf",
+        "inf"
+      ],
+      "grad_of_first_output": [
+        "inf",
+        "nan"
+      ],
+      "warnings": [
+        "invalid value encountered in multiply",
+        "overflow encountered in exp"
+      ],
+      "test": "tests/unit/test_stability.py::test_nan_inf_propagation"
+    },
+    {
+      "id": "nan_through_relu_max",
+      "op": "relu + max",
+      "description": "nan input: relu passes nan, max returns nan",
+      "dtype": "float64",
+      "inputs": [
+        [
+          "nan",
+          1.0,
+          2.0
+        ]
+      ],
+      "value": [
+        "nan"
+      ],
+      "grad_of_first_output": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_nan_inf_propagation"
+    },
+    {
+      "id": "nan_through_softmax",
+      "op": "softmax",
+      "description": "one nan logit",
+      "dtype": "float64",
+      "inputs": [
+        [
+          "nan",
+          0.0,
+          1.0
+        ]
+      ],
+      "value": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "grad_of_first_output": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "warnings": [],
+      "test": "tests/unit/test_stability.py::test_nan_inf_propagation"
+    }
+  ]
+}

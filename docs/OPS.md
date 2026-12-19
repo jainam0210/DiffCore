@@ -1,0 +1,149 @@
+# DiffCore ops: conventions and numerical stability
+
+This page records, for every op added in step 2 (lane A), how the forward pass is computed, what the
+backward rule is, what happens at non-differentiable points, and which tests prove it. PyTorch
+2.16 (CPU, float64) is the reference (D12, D27). The stability table at the end is copied from
+`docs/results/ops_stability.json`, which `scripts/ops_stability.py` writes. No value in it was typed by hand.
+
+Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = `tests/reference/`
+(torch, float64 and float32), **U** = `tests/unit/` (exact values and errors, no torch).
+
+## Conventions
+
+### Shape and indexing (`src/diffcore/ops/shape.py`, `src/diffcore/ops/index.py`)
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `swapaxes(x, a1, a2)` | `Transpose` node with the swapping permutation | inverse permutation | torch `transpose(dim0, dim1)` | G `test_ops_shape.py`, R `test_ops_shape_reference.py` |
+| `flatten(x, start_dim, end_dim)` | `Reshape` node | reshape back | 0-d input gives `(1,)` (torch). `start_dim > end_dim` raises `ValueError` | G, R as above; U `test_ops_conventions.py` |
+| `squeeze(x, axis)` | `Reshape` node | reshape back | **torch semantics**: a listed axis whose size is not 1 is left alone (NumPy would raise) | G, R as above |
+| `unsqueeze(x, axis)` | `Reshape` node | reshape back | `axis` in `[-ndim-1, ndim]` | G, R as above |
+| `broadcast_to` / `expand` | `np.broadcast_to` | `unbroadcast` (D10) | the result's data is a **read-only view** (torch's `expand` is a view too). `-1` entries are not accepted. Incompatible shapes raise | G (7 broadcasting cases), R, U |
+| `cat` / `concatenate` | `np.concatenate` | `np.split` at the input offsets | an empty list or 0-d inputs raise `ValueError`. The same tensor may appear twice | G, R, U |
+| `stack` | `np.stack` | `moveaxis` and unpack | the shapes must be equal (`ValueError`) | G, R, U |
+| `split(x, size or sections, axis)` | one getitem slice node per chunk | zeros + slice assignment | int size: the last chunk may be smaller. A list must sum to the axis length (`ValueError`) | G, R, U |
+| `x[index]` | NumPy indexing. Int or bool Tensors in the index are unwrapped | basic index: zeros plus assignment. Advanced index (int arrays, lists, bool masks): `np.add.at`, so **repeated indices accumulate** | basic indexing returns a view of `x.data`. A float index raises `IndexError`. The index array is saved with `save_for_backward`, so it is freed after backward | G `test_ops_index.py` (20 index kinds), R `test_ops_index_reference.py`, U |
+
+### Reductions (`src/diffcore/ops/reduce.py`)
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `max`, `min` (torch `amax`/`amin`) | `np.max` / `np.min` | `mask * (g / count)`, with `mask = (x == out)` | **ties split the gradient evenly** (D12). A nan in a slice makes the value nan and the gradient nan for the whole slice (torch: `0 * (g / 0)`) | G `test_ops_reduce.py` (all axes, keepdims, Hypothesis), R `test_ops_reduce_reference.py` (ties, nan), U |
+| `var(x, axis, correction=1)` | **two-pass** (D14): `sum((x - mean)^2) / (N - correction)` | `2 (x - mean) g / (N - correction)` | `N - correction <= 0` gives inf or nan (torch, NumPy) | G, R (incl. `test_var_with_too_few_elements`), U `test_stability.py::test_var_two_pass` |
+| `std` | fused `sqrt(var)` | `(x - mean) g / ((N - c) std)` | **gradient 0 where std = 0** (constant slice, torch's mask) | G, R `test_std_of_constant_slice_has_zero_gradient`, U |
+| `logsumexp` | `m + log(sum(exp(x - m)))`, where `m` is the slice max, replaced by 0 when not finite | `g * exp(x - out)` | an all -inf slice gives **-inf** (D14), and so does an empty slice. Its gradient is nan, as in torch. A +inf entry gives +inf | G, R `test_logsumexp_infinite_slices`, U |
+| `argmax`, `argmin` (D34) | `np.argmax` / `np.argmin` | none (no graph) | int64 output. The first occurrence wins. A nan counts as the extremum (torch). `axis=None, keepdims=True` gives shape `(1,)*ndim` | R `test_argmax_argmin`, U |
+
+### Elementwise (`src/diffcore/ops/elementwise.py`)
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `sqrt` | `np.sqrt` | `g / (2 sqrt(x))` | sqrt(0) has an **infinite gradient** and sqrt(x < 0) is nan: reported, not clipped (D12) | G `test_ops_elementwise.py`, R `test_ops_elementwise_reference.py`, U |
+| `abs` | `np.abs` | `g * sgn(x)` | **abs'(0) = 0** (D12). The gradient is also 0 at nan (torch's `sgn(nan) = 0`) | G, R `test_abs_including_zero`, U |
+| `clip` / `clamp` | `np.clip` | `g` where `min <= x <= max`, else 0 | **closed interval** as D12 states. See the open question below. nan inputs: value nan, gradient 0. `min > max` gives `max` everywhere. Both bounds None raises `ValueError` | G, R, U |
+| `maximum`, `minimum` | `np.maximum` / `np.minimum` (nan propagates) | torch's rule: **ties split 0.5/0.5**, the losing side gets 0 | nan gives the full `g` to both sides. Both gradients go through `unbroadcast` (D10) | G (7 broadcasting cases, both orders), R (ties, nan), U |
+| `where(cond, a, b)` | `np.where` | `unbroadcast(where(cond, g, 0))` to `a`, the complement to `b`. `cond` gets none | `cond` must be bool (`TypeError`, as torch). Three-way broadcasting | G (6 shape cases), R, U |
+| comparisons `< <= > >= == !=` | NumPy, from step 1 (`Tensor._compare`) | none | bool output, no graph, broadcasting, Tensor/ndarray/scalar operands | U `test_comparisons_broadcast_and_record_no_graph` |
+
+### Activations (`src/diffcore/ops/activation.py`)
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `leaky_relu(x, slope)` | `where(x > 0, x, slope x)` | `where(x > 0, g, slope g)` | **gradient at 0 = slope** (D12). nan gives `slope g` | G `test_ops_activation.py`, R `test_ops_activation_reference.py`, U |
+| `sigmoid` | **piecewise** (D14) through `z = exp(-\|x\|) <= 1`: `1/(1+z)` for x >= 0, `z/(1+z)` for x < 0 | `g (1 - s) s` (torch) | never overflows. +-1e4 gives exactly 1 and 0 with gradient 0 | G, R (extremes to +-1e4), U |
+| `tanh` | `np.tanh` | `g (1 - t^2)` | saturates to +-1 | G, R, U |
+| `softmax(x, axis)` | subtract the max (D14) | **full JVP** `s (g - sum(g s))` | logits +-1e4 are finite. A row that is all -inf or contains +inf gives **nan** (torch does the same: `inf - inf`) | G (non-uniform upstream), R (extremes, non-finite rows), U |
+| `log_softmax(x, axis)` | `z - log(sum(exp(z)))` with `z = x - max` | **full JVP** `g - exp(out) sum(g)` | -inf entries in a row with a finite max give -inf at those entries and finite values elsewhere (masking works) | G, R, U |
+
+### Linear algebra (`src/diffcore/ops/linalg.py`)
+
+| Op | Forward | Backward | Edge cases and conventions | Tests |
+|---|---|---|---|---|
+| `dot(a, b)` | `np.dot` on two 1-D tensors | `g b`, `g a` | anything other than equal-length 1-D tensors raises `ValueError`. Mixed float dtypes promote as in NumPy (torch raises) | G `test_ops_linalg.py`, R `test_ops_linalg_reference.py`, U |
+
+### Functional (`src/diffcore/functional.py`, D16, D19)
+
+All losses take `reduction='mean' | 'sum' | 'none'`; any other value raises `ValueError`. Input/target shape
+mismatches raise `ValueError` naming both shapes. Integer targets for `mse_loss`, `l1_loss` or the BCE losses, and
+float targets for `nll_loss`, raise `ValueError`. Mixed float32/float64 follows NumPy promotion; torch accepts it too.
+
+| Function | Computation | Gradient | Conventions | Tests |
+|---|---|---|---|---|
+| `mse_loss` | composed: `(x - y)^2`, then reduce | from the ops. The target gets a gradient too | | G `test_functional_gradcheck.py`, R `test_functional_reference.py`, U `test_functional_validation.py` |
+| `l1_loss` | composed: `abs(x - y)` | from the ops | **gradient 0 at zero error** (D19, via `abs'(0) = 0`) | G, R, U |
+| `binary_cross_entropy` | fused: `-(y max(log p, -100) + (1-y) max(log(1-p), -100))` | input: `g (p - y) / max(p (1-p), eps)` with **eps = float32(1e-12)**. Target: `g (log(1-p) - log p)`, unclamped | each log term is **clamped at -100** (D14, torch). torch stores eps as a float32 constant, and DiffCore uses the same value so float64 gradients at p in {0, 1} match exactly. Inputs outside [0, 1] or nan raise `ValueError` (torch raises) | G, R (incl. p = 0, 1), U |
+| `binary_cross_entropy_with_logits` | fused (D14): `(1-y) x + (1 + (pw-1) y)(log1p(exp(-\|x\|)) + max(-x, 0))`, which equals `max(x,0) - x y + log1p(exp(-\|x\|))` without `pos_weight` | input: `g ((1 + (pw-1) y) sigmoid(x) - pw y)`. Target: `g ((pw-1) softplus(-x) - x)` | `pos_weight` broadcasts against the input. It gets **no gradient**: one that requires grad raises `NotImplementedError` (torch raises too). The target shape must equal the input shape | G (4 pos_weight shapes), R (extremes +-1e4), U |
+| `cross_entropy`, index targets | **one fused node** on `(N, C)` logits: per-sample `-w[t] log_softmax(x)[i, t]` | `(softmax - onehot) w[t] g`. For mean with no weight that is `(softmax - onehot)/N` (D14) | `'mean'` divides by `sum(w[t])` (torch). Targets outside `[0, C)` raise `IndexError`. Only `(N, C)` input is supported | G, R (incl. logits +-1e4), U |
+| `cross_entropy`, probability targets | `-(w y log_softmax(x)).sum(axis=1)` on the fused log_softmax | from the ops. The target gets a gradient | `'mean'` divides by **N**, even with `weight` (torch). One-hot targets give the same value as index targets for `'sum'` | G, R, U |
+| `nll_loss` | fused gather: `-w[t] x[i, t]` | scatters `-w[t] g` | the same weighting, range checks and `(N, C)` restriction as cross_entropy | G, R, U |
+| `weight` (cross_entropy, nll_loss) | per-class constant `(C,)` | none | one that requires grad raises `NotImplementedError` instead of silently dropping the gradient (rule 6; torch raises) | U |
+| `linear(x, w, b)` | `x @ w.T + b` | from matmul, transpose and add (`unbroadcast` for `b`) | any number of leading batch dims, and 1-D `x` | G, R, U |
+| `dropout(x, p, training, generator)` | `x * mask / (1 - p)` with `mask = U[0,1) >= p` from D21's generator or `generator` | `g * mask / (1 - p)` | `training=False` or `p = 0` returns `x` itself. `p = 1` gives zeros (`x * 0`). `p` outside [0, 1] raises. torch's random stream is not reproduced (D21): the reference test applies DiffCore's mask with torch's formula | G (fixed generator), R `test_dropout_matches_torch_formula`, U |
+| `flatten` | delegates to `dc.flatten` | | | G, R |
+
+## Open question: clip gradient at the exact bounds
+
+D12 says clip "passes gradient 1 on the closed interval [min, max] and 0 outside" and that the
+conventions match torch. torch 2.16 disagrees at the bounds themselves: with scalar bounds
+`torch.clamp` gives gradient **0** at `x == min` and `x == max` (an open interval), and with
+tensor bounds it gives 0.5 there. DiffCore implements D12 as written (gradient 1 at the bounds).
+`tests/reference/test_ops_elementwise_reference.py::test_clip_at_exact_bounds_differs_from_torch`
+pins both behaviours, and every other clip reference test uses inputs off the bounds. Changing
+to torch's convention would be a one-line edit in `Clip.backward` plus a recorded decision.
+
+## Numerical stability (SPEC 3.3, D14)
+
+Generated by `PYTHONPATH=src python scripts/ops_stability.py`, which writes
+`docs/results/ops_stability.json`. The table below is `scripts/ops_stability.py --markdown` applied to
+that file. Each case is checked three ways:
+
+- `tests/unit/test_stability.py::test_committed_stability_report_matches_code` re-runs every case
+  and compares it with the committed JSON.
+- `tests/reference/test_stability_reference.py` compares every case's value and gradient with
+  torch, including nan and inf positions.
+- The test named in the last column asserts the behaviour directly.
+
+Column `d out[0] / d x` is the gradient of the first output element with respect to the first
+input. Column "naive NumPy" is the textbook composition that the fused op replaces, for example
+`exp(x) / sum(exp(x))` for softmax or `log(sum(exp(x)))` for logsumexp. "Warnings" lists the NumPy
+RuntimeWarnings that DiffCore emitted for the case.
+
+| id | op | dtype | input | DiffCore value | d out[0] / d x | naive NumPy | warnings | test |
+|---|---|---|---|---|---|---|---|---|
+| `softmax_big_logits` | softmax | float32 | logits +-1e4: [10000, 0, -10000] | [1, 0, 0] | [0, -0, -0] | [nan, 0, 0] | none | `test_softmax_family_big_logits` |
+| `softmax_big_logits_f64` | softmax | float64 | logits +-1e4 (float64): [10000, 0, -10000] | [1, 0, 0] | [0, -0, -0] | [nan, 0, 0] | none | `test_softmax_family_big_logits` |
+| `log_softmax_big_logits` | log_softmax | float32 | logits +-1e4: [10000, 0, -10000] | [0, -10000, -20000] | [0, 0, 0] | [nan, -inf, -inf] | none | `test_softmax_family_big_logits` |
+| `logsumexp_big` | logsumexp | float32 | two logits of 1e4: [10000, 10000] | [10000.69336] | [0.4998939037, 0.4998939037] | [inf] | none | `test_logsumexp_big_and_neg_inf` |
+| `logsumexp_all_neg_inf` | logsumexp | float64 | row of all -inf: [-inf, -inf, -inf] | [-inf] | [nan, nan, nan] | [-inf] | none | `test_logsumexp_big_and_neg_inf` |
+| `softmax_all_neg_inf` | softmax | float64 | row of all -inf: [-inf, -inf, -inf] | [nan, nan, nan] | [nan, nan, nan] | [nan, nan, nan] | none | `test_softmax_family_non_finite_rows` |
+| `log_softmax_partial_neg_inf` | log_softmax | float64 | row with some -inf (masked logits): [-inf, 0, 1] | [-inf, -1.313261688, -0.3132616875] | [1, -0.2689414214, -0.7310585786] | [-inf, -1.313261688, -0.3132616875] | none | `test_softmax_family_non_finite_rows` |
+| `sigmoid_big` | sigmoid | float32 | inputs +-1e4: [10000, 0, -10000] | [1, 0.5, 0] | [0, 0, 0] | [1, 0.5, 0] | none | `test_sigmoid_tanh_big_inputs` |
+| `tanh_big` | tanh | float32 | inputs +-1e4: [10000, 0, -10000] | [1, 0, -1] | [0, 0, 0] | - | none | `test_sigmoid_tanh_big_inputs` |
+| `bce_logits_big` | binary_cross_entropy_with_logits | float32 | logits +-1e4, targets 1, 0, 1: [10000, 0, -10000] ; [1, 0, 1] | [0, 0.6931471825, 10000] | [0, 0, -0] | [nan, 0.6931471825, inf] | none | `test_bce_with_logits_big_logits` |
+| `cross_entropy_big` | cross_entropy | float32 | logits [[1e4, 0, -1e4]], target 2: [10000, 0, -10000] | [20000] | [1, 0, -1] | [inf] | none | `test_cross_entropy_big_logits` |
+| `bce_prob_edges` | binary_cross_entropy | float64 | p = 0, 1 with the wrong target: [0, 1] ; [1, 0] | [100, 100] | [-1.000000004e+12, 0] | [inf, inf] | none | `test_bce_probability_edges` |
+| `log_near_zero` | log | float64 | 0, 1e-300, -1: [0, 1e-300, -1] | [-inf, -690.7755279, nan] | [inf, 0, -0] | - | divide by zero encountered in divide; divide by zero encountered in log; invalid value encountered in log | `test_log_sqrt_near_zero` |
+| `sqrt_near_zero` | sqrt | float64 | 0, 1e-300, -1: [0, 1e-300, -1] | [0, 1e-150, nan] | [inf, 0, nan] | - | invalid value encountered in sqrt | `test_log_sqrt_near_zero` |
+| `var_large_offset` | var | float64 | 1e9 + [0, 1, 2] (two-pass): [1000000000, 1000000001, 1000000002] | [1] | [-1, 0, 1] | [0] | none | `test_var_two_pass` |
+| `exp_overflow` | exp | float32 | exp(89) and exp(710) overflow float32 to inf: [89, 710] | [inf, inf] | [inf, nan] | - | invalid value encountered in multiply; overflow encountered in exp | `test_nan_inf_propagation` |
+| `nan_through_relu_max` | relu + max | float64 | nan input: relu passes nan, max returns nan: [nan, 1, 2] | [nan] | [nan, nan, nan] | - | none | `test_nan_inf_propagation` |
+| `nan_through_softmax` | softmax | float64 | one nan logit: [nan, 0, 1] | [nan, nan, nan] | [nan, nan, nan] | - | none | `test_nan_inf_propagation` |
+
+Environment of the committed run: Python 3.14.4, NumPy 2.5.5, DiffCore 0.1.0, Linux x86_64 (from
+the JSON's `environment` block).
+
+What the table shows:
+
+- **Behaves well where the naive form fails.** softmax, log_softmax, logsumexp, cross_entropy and
+  BCE-with-logits stay finite at logits of +-1e4, in float32 and float64. The naive compositions
+  give nan or inf. sigmoid and tanh saturate without overflow warnings. The two-pass `var` gives
+  1 for `1e9 + [0, 1, 2]`, where `E[x^2] - E[x]^2` gives 0.
+- **Clamped, as torch does.** BCE on probabilities caps each log term at -100, so p = 0 with
+  target 1 costs 100. Its input gradient is `-1/float32(1e-12)`.
+- **Reported, not hidden.** `log(0) = -inf` with gradient inf. `log(-1)` and `sqrt(-1)` are nan,
+  and `sqrt(0)` has an infinite gradient (NumPy warns). `exp` overflows to inf and its backward
+  gives `0 * inf = nan` for the other elements. An all -inf row gives -inf from logsumexp but nan
+  from softmax, and nan gradients from both. nan propagates through relu, max and softmax, values
+  and gradients alike. All of these match torch.
+- **No global epsilon, no silent clipping** beyond the two torch-defined ones above (the BCE -100
+  clamp and its gradient floor).

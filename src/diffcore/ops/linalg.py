@@ -45,6 +45,25 @@ class MatMul(Function):
         return ga, gb
 
 
+class Dot(Function):
+    @staticmethod
+    def forward(ctx: Context, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        if np.ndim(a) != 1 or np.ndim(b) != 1:
+            raise ValueError(
+                f"dot: expected two 1-D tensors, got shapes {np.shape(a)} and {np.shape(b)}"
+            )
+        if np.shape(a) != np.shape(b):
+            raise ValueError(f"dot: inconsistent sizes, got shapes {np.shape(a)} and {np.shape(b)}")
+        ctx.save_for_backward(a, b)
+        return np.dot(a, b)
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> tuple[np.ndarray | None, ...]:
+        a, b = ctx.saved_tensors
+        na, nb = ctx.needs_input_grad
+        return (g * b if na else None, g * a if nb else None)
+
+
 def matmul(a: Operand, b: Operand) -> Tensor:
     """Matrix product with NumPy/torch ``matmul`` semantics: 1-D x 1-D is a dot product, 1-D
     operands are promoted and squeezed, and batch dimensions broadcast (torch ``matmul``).
@@ -53,5 +72,7 @@ def matmul(a: Operand, b: Operand) -> Tensor:
 
 
 def dot(a: Operand, b: Operand) -> Tensor:
-    """Inner product of two 1-D tensors, returning a 0-d tensor (torch ``dot``)."""
-    raise NotImplementedError("dot: implemented in step 2/3")
+    """Inner product of two 1-D tensors of equal length, returning a 0-d tensor (torch
+    ``dot``). Other shapes raise ``ValueError``. Gradients ``g * b`` and ``g * a``. Mixed float
+    dtypes follow NumPy promotion (torch raises)."""
+    return Dot.apply(a, b)
