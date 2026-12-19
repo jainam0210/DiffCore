@@ -503,7 +503,6 @@ STUB_CALLS: dict[str, Callable[[], Any]] = {
     "Conv2d": lambda: nn.Conv2d(1, 1, 3),
     "MaxPool2d": lambda: nn.MaxPool2d(2),
     "AvgPool2d": lambda: nn.AvgPool2d(2),
-    "load_mnist": lambda: dc.data.load_mnist("train", download=False),
     "to_dot": lambda: dc.viz.to_dot(_t()),
     "render": lambda: dc.viz.render(_t(), "unused.svg"),
 }

@@ -62,8 +62,8 @@ kaiming_uniform_ kaiming_normal_`.
 ## `diffcore.data`
 
 **Built:** `Dataset`, `TensorDataset`, `DataLoader`; `data.synthetic`: `make_regression make_blobs make_xor
-make_spirals make_fake_digits`.
-**Stub:** `load_mnist(split='train', root=None, normalize=True, flatten=True, download=True)` (D33).
+make_spirals make_fake_digits`; `load_mnist(split='train', root=None, normalize=True, flatten=True,
+download=True)` (D23, D33; step 3 lane B: S3 IDX mirror, GCS npz fallback, pinned SHA-256, atomic download).
 
 ## Other modules
 
