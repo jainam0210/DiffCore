@@ -2,7 +2,7 @@
 
 This page lists the frozen public surface. Signatures are enforced by `tests/unit/test_api_surface.py`;
 semantics are in each docstring and in `docs/DESIGN_DECISIONS.md`. **Built** means implemented and tested
-in step 1. Everything else is a stub that raises `NotImplementedError("<name>: implemented in step 2/3")`.
+in step 1, or in step 2 lane A (conventions in `docs/OPS.md`). Everything else is a stub that raises `NotImplementedError("<name>: implemented in step 2/3")`.
 Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax(dim)`, `LogSoftmax(dim)` and
 `flatten(start_dim, end_dim)`.
 
@@ -13,21 +13,21 @@ Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax
 | Tensor | `Tensor(data, dtype=None, requires_grad=False)`: `data`, `grad`, `requires_grad`, `name`, `shape`, `ndim`, `dtype`, `size`, `is_leaf`, `T`, `numpy()`, `item()`, `detach()`, `clone()`, `retain_grad()`, `backward(gradient=None, retain_graph=False)` | Built |
 | Tensor protocol | `+ - * / ** @`, unary `-`, reflected forms, `< <= > >= == !=` (bool tensors, no graph), `hash` (identity), `bool`, `len`, `repr`; augmented assignment raises if `requires_grad` (D38) | Built |
 | Tensor methods | `pow exp log sum mean reshape view transpose matmul relu` | Built |
-| Tensor methods | `sqrt abs clip clamp maximum minimum max min var std logsumexp argmax argmin dot swapaxes flatten squeeze unsqueeze expand broadcast_to split sigmoid tanh softmax log_softmax`, `x[index]` | Stub |
+| Tensor methods | `sqrt abs clip clamp maximum minimum max min var std logsumexp argmax argmin dot swapaxes flatten squeeze unsqueeze expand broadcast_to split sigmoid tanh softmax log_softmax`, `x[index]` | Built |
 | Constructors | `tensor zeros ones full zeros_like ones_like arange eye rand randn randint from_numpy` | Built |
 | dtypes | `float32 float64 int32 int64 bool` (NumPy dtype objects, D36) | Built |
 | Grad mode | `no_grad() enable_grad() set_grad_enabled(mode) is_grad_enabled()` | Built |
 | Randomness | `manual_seed(seed)` | Built |
 | Elementwise | `add sub mul div neg pow exp log` | Built |
-| Elementwise | `sqrt abs clip clamp maximum minimum where` | Stub |
+| Elementwise | `sqrt abs clip clamp maximum minimum where` | Built |
 | Reductions | `sum(x, axis=None, keepdims=False)`, `mean(...)` | Built |
-| Reductions | `max min var std logsumexp argmax argmin` | Stub |
+| Reductions | `max min var std logsumexp argmax argmin` | Built |
 | Linear algebra | `matmul` | Built |
-| Linear algebra | `dot` | Stub |
+| Linear algebra | `dot` | Built |
 | Shape | `reshape(x, shape)`, `transpose(x, axes=None)` | Built |
-| Shape | `swapaxes flatten squeeze unsqueeze broadcast_to cat concatenate stack split` | Stub |
+| Shape | `swapaxes flatten squeeze unsqueeze broadcast_to cat concatenate stack split` | Built |
 | Activations | `relu` | Built |
-| Activations | `sigmoid tanh softmax log_softmax` | Stub |
+| Activations | `sigmoid tanh softmax log_softmax` | Built |
 | Persistence | `save(state_dict, path, *, kind='module')`, `load(path)` | Stub |
 
 ## `diffcore.autograd`
@@ -38,10 +38,9 @@ plus the grad-mode names above. **Built.**
 
 ## `diffcore.functional` (`F`)
 
-**Built:** `relu`.
-**Stub:** `leaky_relu sigmoid tanh softmax log_softmax logsumexp dropout linear conv2d max_pool2d avg_pool2d
-flatten batch_norm layer_norm mse_loss l1_loss binary_cross_entropy binary_cross_entropy_with_logits
-cross_entropy nll_loss`.
+**Built:** `relu leaky_relu sigmoid tanh softmax log_softmax logsumexp dropout linear flatten mse_loss l1_loss
+binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
+**Stub:** `conv2d max_pool2d avg_pool2d batch_norm layer_norm`.
 
 ## `diffcore.nn` (all stubs)
 
