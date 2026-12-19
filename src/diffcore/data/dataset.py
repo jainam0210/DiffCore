@@ -17,11 +17,11 @@ class Dataset:
 
     def __len__(self) -> int:
         """Number of samples."""
-        raise NotImplementedError("Dataset.__len__: implemented in step 2/3")
+        raise NotImplementedError(f"{type(self).__name__} must implement __len__")
 
     def __getitem__(self, index: int) -> Any:
         """The sample at ``index``."""
-        raise NotImplementedError("Dataset.__getitem__: implemented in step 2/3")
+        raise NotImplementedError(f"{type(self).__name__} must implement __getitem__")
 
 
 class TensorDataset(Dataset):
@@ -29,12 +29,29 @@ class TensorDataset(Dataset):
     which is checked (torch ``TensorDataset``). DataLoader batches it without a per-sample loop."""
 
     def __init__(self, *tensors: Tensor | np.ndarray) -> None:
-        raise NotImplementedError("TensorDataset: implemented in step 2/3")
+        if not tensors:
+            raise ValueError("TensorDataset needs at least one array or tensor")
+        arrays = []
+        for i, t in enumerate(tensors):
+            arr = t.data if isinstance(t, Tensor) else t
+            if not isinstance(arr, np.ndarray):
+                raise TypeError(
+                    f"TensorDataset argument {i} must be a Tensor or np.ndarray, "
+                    f"got {type(t).__name__}"
+                )
+            if arr.ndim == 0:
+                raise ValueError(f"TensorDataset argument {i} is 0-d; samples need a first dim")
+            arrays.append(arr)
+        if len({a.shape[0] for a in arrays}) != 1:
+            shapes = ", ".join(str(a.shape) for a in arrays)
+            raise ValueError(f"size mismatch between tensors: first dims differ in {shapes}")
+        #: The underlying arrays (no copies; Tensors contribute their ``.data``).
+        self.arrays: tuple[np.ndarray, ...] = tuple(arrays)
 
     def __len__(self) -> int:
         """The shared first dimension."""
-        raise NotImplementedError("TensorDataset.__len__: implemented in step 2/3")
+        return self.arrays[0].shape[0]
 
     def __getitem__(self, index: int) -> tuple[np.ndarray, ...]:
         """Row ``index`` of every array."""
-        raise NotImplementedError("TensorDataset.__getitem__: implemented in step 2/3")
+        return tuple(a[index] for a in self.arrays)
