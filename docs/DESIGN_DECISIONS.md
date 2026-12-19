@@ -127,10 +127,12 @@ concatenate/cat, stack, split, getitem (basic and advanced indexing; backward vi
 repeated indices accumulate), relu, leaky_relu, sigmoid, tanh, softmax, log_softmax, dropout, conv2d,
 max_pool2d, avg_pool2d.
 Conventions at non-differentiable points, all matching torch and documented in a table:
-relu'(0)=0, abs'(0)=0, leaky_relu'(0)=slope, clip passes gradient 1 on the closed interval
-[min, max] and 0 outside, max/min **reductions** split the gradient evenly among tied maxima
-(torch `amax`), `maximum/minimum` of two tensors split ties 0.5/0.5 (torch), max_pool2d sends the
-gradient to one argmax per window. sqrt(0) gives an infinite gradient and log(x<=0) gives -inf/nan:
+relu'(0)=0, abs'(0)=0, leaky_relu'(0)=slope, clip with scalar bounds passes gradient 1 on the
+open interval (min, max) and 0 at the bounds and outside, while tensor bounds split the gradient
+0.5/0.5 at a tie (corrected by D57; the original "closed interval" wording did not match torch),
+max/min **reductions** split the gradient evenly among tied maxima (torch `amax`),
+`maximum/minimum` of two tensors split ties 0.5/0.5 (torch), max_pool2d sends the gradient to one
+argmax per window. sqrt(0) gives an infinite gradient and log(x<=0) gives -inf/nan:
 reported, not clipped. Any op without a backward rule raises `NotImplementedError` if a gradient is
 requested through it. No claim of support for arbitrary NumPy functions.
 
@@ -218,7 +220,8 @@ reproduce torch's random streams; reference tests copy weights and inputs, never
 seed=None, transform=None)`. Fast path: for `TensorDataset`, batches index the arrays with the batch's
 index vector (no per-sample Python loop). Shuffling: one `Generator(seed)` per loader, a fresh
 permutation per epoch, so epoch k is deterministic for a given seed. Yields `(Tensor x, Tensor y)`;
-float features as float32, class targets as int64. No multiprocessing.
+floating arrays keep their dtype, integer arrays become int64, bool stays bool (corrected by D58; the
+original "float features as float32" wording is superseded). No multiprocessing.
 
 **D23. MNIST.** `dc.data.load_mnist(root=None, split='train'|'test', normalize=True, flatten=True,
 download=True)`; cache dir `$DIFFCORE_DATA` or `~/.cache/diffcore/mnist`. Primary source the four IDX
@@ -391,6 +394,140 @@ tensors; mutating `.data` in place, which D13 forbids.
   helpers are fixtures in `tests/reference/conftest.py`.
 - Contract stubs raise `NotImplementedError("<name>: implemented in step 2/3")` inline rather than
   through a helper. This keeps them greppable and avoids adding a module.
+
+### Step 2 integration (round 1, approved by Jainam 2026-12-19)
+
+**D42. `Function.backward` arity (2026-12-19).** `backward(ctx, grad_out)` returns a tuple with one
+slot per **positional** input of `forward`, in order, and `None` in the slot of every non-Tensor input
+(Python or NumPy scalars, `None`). The engine checks the tuple length and ignores the slots of inputs
+that need no gradient. Keyword parameters (`**params`) never get a slot. Reason: makes D8's "one entry
+per tensor input" precise for ops that mix tensors and scalars (`pow`, `clip`, `maximum(x, 1.0)`).
+Rejected: one slot per Tensor input only, which shifts positions whenever a scalar operand moves.
+
+**D43. `dot` and `split` (2026-12-19).** `dot` accepts exactly two 1-D tensors of equal length
+(`torch.dot`); anything else raises `ValueError`. `split(x, size_or_sections, axis)`: an int is the
+chunk size, so the last chunk may be smaller; a list gives the section sizes and must sum to the axis
+length (`ValueError` otherwise), as in `torch.split`. Rejected: NumPy's `np.dot` (matmul-like for N-D)
+and `np.split` (an int means the number of equal sections, a list means split indices).
+
+**D44. `binary_cross_entropy` input gradient (2026-12-19).** `grad * (x - y) / max(x * (1 - x), eps)`
+with `eps = float32(1e-12)` (= 9.99999996e-13) in every dtype, exactly as torch, so float64 gradients
+at `x` in {0, 1} match torch bit for bit. Together with D14's -100 clamp on each log term this is the
+only epsilon in the losses. Rejected: a float64 `1e-12` (differs from torch by a relative 4e-9).
+
+**D45. MSE/L1 shape mismatch (2026-12-19).** `mse_loss` / `l1_loss` (and their modules) raise
+`ValueError` naming both shapes when input and target shapes differ. This is a deliberate difference
+from torch, which broadcasts with a warning: broadcasting a `(N,)` target against an `(N, 1)` output is
+a classic silent bug. Rejected: torch's broadcast-with-warning.
+
+**D46. Module and optimizer state details (2026-12-19).**
+- `Module.zero_grad()` and `Optimizer.zero_grad()` (default `set_to_none=True`) set gradients to
+  `None` (torch default).
+- `state_dict()` lists a parameter shared between submodules under every dotted name that reaches it
+  (torch); `parameters()` and `num_parameters()` count it once (D15).
+- Optimizers accept either an iterable of parameters or a list of param-group dicts
+  (`{"params": ..., "lr": ...}`); keys missing from a group take the constructor defaults (torch).
+- `load_state_dict(state, strict=True)` returns `(missing_keys, unexpected_keys)` (two lists, as
+  torch's named tuple). After a successful strict load both are empty; with `strict=False` they list
+  the tolerated key mismatches.
+
+Rejected: returning `None` (the caller of a non-strict load could not see what was skipped).
+
+**D47. DataLoader transform (2026-12-19).** `transform` runs once per batch on the feature array
+(the first field, after the D58 dtype rules); the targets and any further fields are never
+transformed. It may return an ndarray or a Tensor. Rejected: per-sample transforms (a Python loop per
+sample, against D22's fast path).
+
+**D48. Lane A's step-2 op conventions (2026-12-19; reference: torch 2.16 CPU).** Recorded as
+drafted by lane A, with the clip line replaced by D57. Full tables with tests: `docs/OPS.md`.
+
+Shape and indexing
+- squeeze(axis) ignores listed axes whose size is not 1, as torch does.
+- broadcast_to/expand returns a read-only view and does not accept -1.
+- Basic indexing returns a view of the input.
+- cat raises on an empty list or 0-d inputs. stack raises on unequal shapes. A list of split sizes
+  must sum to the axis length.
+
+Reductions
+- max/min: a nan in a slice gives that whole slice a nan gradient.
+- std: gradient 0 where std is 0.
+- logsumexp: an all -inf slice gives -inf with a nan gradient.
+- argmax/argmin: nan counts as the extreme value.
+
+Elementwise
+- abs: gradient 0 at nan.
+- maximum/minimum: nan passes the full gradient to both sides.
+- where: the condition must be bool (TypeError).
+- clip: both bounds None raises ValueError. Gradient at the exact bounds: see D57.
+- dot: only equal-length 1-D tensors (ValueError otherwise); mixed float types follow NumPy.
+
+Losses
+- Integer targets for mse/l1/bce and float targets for nll raise ValueError. float32 mixed with
+  float64 follows NumPy, as torch also accepts.
+- Class targets out of range raise IndexError.
+- weight or pos_weight that requires grad raises NotImplementedError (torch raises too).
+- cross_entropy and nll_loss accept only (N, C) input.
+- For probability targets, a 'mean' reduction divides by N; for index targets it divides by
+  sum(weight[target]).
+- The BCE gradient floor is float32(1e-12).
+- Dropout returns x itself in eval mode or when p = 0, and zeros when p = 1.
+
+Stability script
+- scripts/ops_stability.py doesn't import torch (hard rule 3); torch agreement is checked by
+  reference tests.
+
+Rejected: NumPy's squeeze semantics; making pos_weight differentiable.
+
+**D49. `load_state_dict` errors (2026-12-19, lane B).** load_state_dict raises RuntimeError and
+reports every problem in one message. With strict=False only key mismatches are tolerated. It never
+casts dtypes.
+
+**D50. Shared parameters in `state_dict` (2026-12-19, lane B).** state_dict lists a shared parameter
+under every path, as torch does. parameters() returns it once.
+
+**D51. DataLoader casting (2026-12-19, lane B). SUPERSEDED by D58.** The DataLoader casts floating
+data to float32 and integers to int64, following D22 literally. Kept for the record only; D58 is the
+rule.
+
+**D52. Loss weights are plain attributes (2026-12-19, lane B).** Loss weight and pos_weight are plain
+attributes, so they are not in state_dict (torch registers them as buffers). Deliberate difference,
+documented.
+
+**D53. Optimizer state keys (2026-12-19, lane B).** Optimizer.state is keyed by parameter index, not
+by parameter object.
+
+**D54. Optimizer checkpoint layout (2026-12-19, lane B).** Optimizer checkpoint files store dotted
+names state.<i>.<name> and param_groups.<j>.<key>, and dc.load rebuilds the nested dict.
+
+**D55. `r2` of a constant target (2026-12-19, lane B).** metrics.r2 returns nan when the target is
+constant.
+
+**D56. `evaluate` and train/eval mode (2026-12-19, lane B).** evaluate restores the model's previous
+train/eval mode.
+
+**D57. clip at the exact bounds (2026-12-19).** clip/clamp gradients match torch 2.16, which is what
+D12 intended; D12's "closed interval" sentence is corrected.
+- Scalar bounds: gradient 1 strictly inside `(min, max)`, **0 at `x == min` and `x == max`**, 0
+  outside and 0 at nan. With `min >= max` every gradient is 0.
+- Tensor (or ndarray) bounds, both given: a fused op whose masks were fitted to torch on the full grid
+  `x, min, max` in {0, 0.5, 1, nan} and match it exactly. A value on a bound splits the gradient
+  **0.5/0.5** with that bound (unless `min == max`, when all of it goes to `x`); below `min` it goes
+  to `min`, above `max` to `max`; with `min > max` it all goes to `max`; nan in `x` gives `x` the full
+  gradient and the bounds none. Bounds broadcast (D10) and get their own gradients.
+- One tensor bound: exactly `maximum(x, min)` / `minimum(x, max)` (torch's gradients coincide).
+- A scalar bound mixed with a tensor bound raises `TypeError`, as torch does.
+- Before this decision, tensor bounds were not handled at all (the forward silently produced an
+  object array); that is fixed and covered by unit, gradcheck and reference tests.
+
+Rejected: keeping the closed interval (contradicts torch, the semantic reference); composing
+`minimum(maximum(x, min), max)` for two tensor bounds (differs from torch at nan and at `min == max`).
+
+**D58. DataLoader dtypes (2026-12-19, supersedes D51, corrects D22).** Batches keep each floating
+array's dtype: float32 stays float32 and float64 stays float64 (float16, which Tensors cannot hold, is
+converted explicitly to float32, per D39). Integer arrays of any width (including uint8) become int64.
+bool stays bool. The same rules apply on the TensorDataset fast path and the per-sample path, and to
+the feature batch before `transform` (D47). Reason: a float64 pipeline (gradcheck-style experiments,
+the bitwise resume test) must not be silently downcast. Rejected: D22's cast of every float to float32.
 
 ## Acknowledgements
 

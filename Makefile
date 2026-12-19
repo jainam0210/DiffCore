@@ -24,8 +24,9 @@ check:
 ref:
 	$(PYTEST) -m reference
 
+# pytest exit code 5 means no test carries the marker; that counts as success for this target only.
 slow:
-	$(PYTEST) -m slow
+	$(PYTEST) -m slow; status=$$?; [ $$status -eq 0 ] || [ $$status -eq 5 ]
 
 all-tests:
 	$(PYTEST)
