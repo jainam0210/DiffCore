@@ -295,6 +295,103 @@ design), micrograd (topological sort idea), CMU 10-414 Needle (module design), N
 
 (Append as D32, D33, ... with date, reason and rejected alternatives.)
 
+**D32. CI Python matrix (2026-12-19, step 1).** Both CI jobs (`core`, `reference`) run on Python 3.11
+and 3.14. This replaces D29's 3.12. 3.11 is the floor from D2. 3.14 is the version of the local
+development venv (`.venv/bin/python --version` gives 3.14.4), so CI covers exactly the interpreter that
+local `make check` / `make ref` runs. CPU torch wheels exist for 3.14 (2.16.0+cpu is installed locally).
+Rejected: 3.11 + 3.12 as in D29, which would leave the interpreter actually used untested in CI.
+
+**D33. `load_mnist` argument order and splits (2026-12-19, approved by Jainam).** The signature is
+`load_mnist(split='train', root=None, normalize=True, flatten=True, download=True)`. `split` comes
+first so the SPEC §2 call `load_mnist("train")` works. As written in D23, `"train"` would have been
+taken as `root`. `split` accepts `'train' | 'val' | 'test'`. `'val'` is the fixed last 5,000 training
+images from D23, and `'train'` then returns the first 55,000, so validation data never leaks into
+training. Rejected: keeping D23's order and changing the SPEC example; making every argument
+keyword-only.
+
+**D34. `argmax` / `argmin` (2026-12-19, approved by Jainam).** SPEC §2 uses `.argmax(axis=1)`, but no
+Phase 0 decision lists it. Added as `Tensor.argmax/argmin(axis=None, keepdims=False)` and
+`dc.argmax/argmin`. They are non-differentiable, return int64 and record no graph, like comparisons
+(D7), with torch's first-occurrence semantics. Rejected: removing them from the SPEC example.
+
+**D35. Argument naming and axis semantics (2026-12-19).**
+- Axis arguments are `axis` / `keepdims` (NumPy, as D12 words it) in `dc.*`, Tensor methods and
+  `functional`, including `F.softmax(x, axis=-1)`.
+- `dim` appears only where a D-entry names it: `nn.Softmax(dim)`, `nn.LogSoftmax(dim)` and
+  `flatten(start_dim, end_dim)`.
+- `transpose(*axes)` follows NumPy and permutes all axes, which is `torch.permute`. Torch's two-axis
+  transpose is `swapaxes`. `.T` reverses all axes, as in NumPy.
+- `view` is an alias of `reshape`, with no contiguity requirement.
+- `reshape`, `view`, `expand` and the shape constructors accept both `f(2, 3)` and `f((2, 3))`.
+
+Rejected: torch's `dim`/`keepdim`, because it would contradict D12's wording and mix two conventions in
+one API.
+
+**D36. dtype aliases (2026-12-19).** `dc.float32`, `dc.float64`, `dc.int32`, `dc.int64` and `dc.bool`
+are `np.dtype` objects. Every `dtype=` argument also accepts NumPy types and strings. `Tensor.dtype`
+returns an `np.dtype`. Rejected: a custom dtype class, which would add a layer with no benefit.
+
+**D37. Graph node and op-application details (2026-12-19).**
+- *Node identity.* `Function` subclasses `Context`. The `Function` instance created by `apply` is both
+  the `ctx` passed to `forward`/`backward` and the graph node stored in `_ctx`. This refines D8 without
+  changing it.
+- *Operands.* Python and NumPy scalars reach `forward` unchanged. Converting them to 0-d arrays would
+  make them strongly typed and break D5's NEP 50 rule (`float32 * 2.0` stays float32). ndarray operands
+  are wrapped as constant tensors. Gradients for non-Tensor operands are never computed.
+- *When a node is built.* Only if grad mode is on, some input requires grad, and the output is floating.
+  So integer and bool results never require grad.
+- *`Tensor.__slots__`.* Tensor uses `__slots__` (including `__weakref__`) for lower per-tensor
+  overhead in deep graphs. Arbitrary attributes cannot be set; `name` exists for debugging.
+- *Backward engine.*
+  - An implicit upstream gradient of ones is allowed for any one-element output, as in torch's numel
+    check.
+  - Per D9.7, a second backward through a freed node always raises, even for ops that saved nothing.
+    Torch only raises when saved tensors are accessed, so DiffCore is stricter there.
+- *`retain_grad`.* On a leaf it is a no-op. On a tensor without `requires_grad` it raises (torch).
+
+**D38. Augmented assignment (2026-12-19, refines D13).** `+=, -=, *=, /=, **=, @=` on a tensor that
+requires grad (leaf or not) raise `RuntimeError`. On other tensors they rebind the name to a new,
+out-of-place result, so other references to the old tensor are unchanged. This differs from torch,
+which mutates in place. Rejected: raising for every tensor, which is needlessly hostile for plain data
+tensors; mutating `.data` in place, which D13 forbids.
+
+**D39. dtype validation and randomness defaults (2026-12-19).**
+- Supported dtypes are canonicalised by kind and size, so `np.longlong` becomes int64.
+- float16 input converts to float32 with a `UserWarning`. Requesting `dtype=float16` raises.
+- Every other dtype raises `TypeError` naming the supported set: uint8, int8, int16, unsigned ints,
+  complex, string and object.
+- `dc.tensor(t)` for a Tensor `t` copies its data into a new leaf with no graph.
+- Until `manual_seed` is called, the global generator (D21) is seeded from OS entropy, as in NumPy.
+  `manual_seed` resets its state in place, so references from `dc.random.get_generator()` stay valid.
+- Rejected: silently converting uint8 or int16 to int64, since D5 lists the supported dtypes. Data
+  loaders convert explicitly.
+
+**D40. gradcheck design and op conventions found in step 1 (2026-12-19).**
+- *gradcheck.* `dc.testing.gradcheck` builds the **full** Jacobian: one backward per output element
+  with `retain_graph=True`, against central differences. It is not a random projection, so it
+  pinpoints the failing input element and output element. It returns a truthy `GradcheckResult`
+  (max abs and rel error, worst entry) and raises `GradcheckError` on failure. Inputs that require
+  grad must be float64.
+- *Tolerances.* The D27 constants live in `diffcore.testing` as `FLOAT64_TOL`, `FLOAT64_FUSED_TOL`
+  and `FLOAT32_TOL`.
+- *`pow`.* Matches torch's masks: the base gradient is 0 where the exponent is 0, and the exponent
+  gradient is 0 where `base == 0 and exponent >= 0`. Elsewhere `log(base)` yields nan or -inf as D12
+  says.
+- *`relu`.* Propagates nan forward. Backward passes `g` unless `relu(x) <= 0`, as in torch's
+  `threshold_backward`. So `relu'(0) = 0` and nan inputs pass gradient through.
+- *Verification.* All three conventions are covered by torch reference tests.
+
+**D41. Tooling adjustments (2026-12-19).**
+- `.gitignore`'s `data/` and `runs/` became `/data/` and `/runs/`. The unanchored `data/` also matched
+  `src/diffcore/data/`, which would have left the data package out of git.
+- Ruff excludes `*.md`, because ruff 0.17 reformats Python blocks inside Markdown, including SPEC.md.
+- Ruff allows long lines in `tests/unit/test_api_surface.py` only, so the frozen signature table keeps
+  one entry per line.
+- pytest runs with `--import-mode=importlib`. Test folders have no `__init__.py`, and shared reference
+  helpers are fixtures in `tests/reference/conftest.py`.
+- Contract stubs raise `NotImplementedError("<name>: implemented in step 2/3")` inline rather than
+  through a helper. This keeps them greppable and avoids adding a module.
+
 ## Acknowledgements
 
 See D31.
