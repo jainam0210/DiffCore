@@ -485,14 +485,9 @@ def test_version_and_dtype_aliases() -> None:
     )
 
 
-def _t() -> dc.Tensor:
-    return dc.tensor([[1.0, 2.0], [3.0, 4.0]], requires_grad=True)
-
-
-# Each stub is called with plausible arguments and must raise the step-2/3 marker.
-STUB_CALLS: dict[str, Callable[[], Any]] = {
-    "load_mnist": lambda: dc.data.load_mnist("train", download=False),
-}
+# Each stub is called with plausible arguments and must raise the step-2/3 marker. Every name is
+# built as of step 3, so the table is empty; pytest reports the parametrized test as skipped.
+STUB_CALLS: dict[str, Callable[[], Any]] = {}
 
 
 @pytest.mark.parametrize("name", sorted(STUB_CALLS))

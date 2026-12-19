@@ -1,0 +1,241 @@
+"""MNIST with a multilayer perceptron: the full pipeline of SPEC 2 and SPEC 4.
+
+Model ``784 -> 128 -> 64 -> 10`` with ReLU, ``nn.CrossEntropyLoss``, Adam, mini-batches of 128
+from a shuffled ``DataLoader``. The training loop is written out by hand (``training.fit`` would
+do the same, see ``multiclass.py``). Each epoch it evaluates on the validation split (the last
+5,000 training images, D23). After training it:
+
+1. evaluates the test split exactly once;
+2. saves the model (``.npz``, D24), loads it into a freshly built model and checks that the
+   predictions on the test split are identical;
+3. predicts single images one at a time and prints the class probabilities.
+
+Hyperparameters come from ``--sweep``, which trains every learning rate in ``SWEEP_LRS`` for
+``--epochs`` epochs and reports validation accuracy per epoch; it never loads the test split.
+The defaults below are its choice (see ``LR`` and ``EPOCHS``). ``--skip-test`` trains and
+validates without touching the test split.
+
+``--synthetic`` replaces MNIST with ``synthetic.make_fake_digits`` for offline use; the loader
+never substitutes fake data on its own.
+
+Writes ``docs/images/mnist_mlp_loss.png``, ``docs/images/mnist_mlp_predictions.png`` and
+``runs/mnist_mlp/<UTC timestamp>/`` (``record.json``, ``model.npz``).
+
+Run: ``python examples/mnist_mlp.py [--epochs N] [--lr LR] [--sweep] [--skip-test]``
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from collections.abc import Callable
+
+import numpy as np
+from _common import pyplot, run_dir, save_figure
+
+import diffcore as dc
+from diffcore import nn, optim, training
+from diffcore.data import DataLoader, TensorDataset, load_mnist, synthetic
+from diffcore.data.mnist import MEAN, STD
+
+# Chosen by `--sweep --epochs 10` on the validation split (seed 0, batch 128): the highest
+# validation accuracy, 0.9786, was lr 1e-3 after epoch 7 (runs/mnist_mlp_sweep/20261219T131728Z).
+LR, EPOCHS, BATCH = 1e-3, 7, 128
+SWEEP_LRS = (3e-4, 1e-3, 3e-3)
+N_SHOWN = 8  # single-image predictions
+
+
+def build() -> nn.Sequential:
+    return nn.Sequential(
+        nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, 10)
+    )
+
+
+def load_split(
+    split: str, use_synthetic: bool, root: str | None, flatten: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
+    """Normalised float32 images, ``(N, 784)`` or ``(N, 1, 28, 28)``, and int64 labels."""
+    if use_synthetic:
+        sizes, seeds = {"train": 6000, "val": 1000, "test": 1000}, {"train": 0, "val": 1, "test": 2}
+        x, y = synthetic.make_fake_digits(sizes[split], seed=seeds[split])
+        x = (x - np.float32(MEAN)) / np.float32(STD)
+        return (x if flatten else x.reshape(-1, 1, 28, 28)), y
+    return load_mnist(split, root=root, flatten=flatten)
+
+
+def train(
+    data: dict[str, tuple[np.ndarray, np.ndarray]],
+    lr: float,
+    epochs: int,
+    seed: int,
+    build_fn: Callable[[], nn.Module] = build,
+) -> tuple[nn.Module, training.History]:
+    """The SPEC 2 loop plus a validation pass per epoch; returns the model and its history.
+    ``epoch_time`` holds the training time of each epoch, validation excluded."""
+    dc.manual_seed(seed)
+    model = build_fn()
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+    criterion = nn.CrossEntropyLoss()
+    loader = DataLoader(TensorDataset(*data["train"]), batch_size=BATCH, shuffle=True, seed=seed)
+    val_loader = DataLoader(TensorDataset(*data["val"]), batch_size=1000)
+    history = training.History(metrics={"val_accuracy": []})
+    for epoch in range(1, epochs + 1):
+        start = time.perf_counter()
+        model.train()
+        total, count = 0.0, 0
+        for inputs, targets in loader:
+            optimizer.zero_grad()
+            loss = criterion(model(inputs), targets)
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(inputs)
+            count += len(inputs)
+        elapsed = time.perf_counter() - start  # training time only, validation excluded
+        val = training.evaluate(model, val_loader, criterion, metrics=["accuracy"])
+        history.train_loss.append(total / count)
+        history.val_loss.append(val["loss"])
+        history.metrics["val_accuracy"].append(val["accuracy"])
+        history.epoch_time.append(elapsed)
+        print(
+            f"epoch {epoch}/{epochs}: train_loss {total / count:.4f}, val_loss {val['loss']:.4f}, "
+            f"val_accuracy {val['accuracy']:.4f} ({elapsed:.2f}s)"
+        )
+    return model, history
+
+
+def logits(model: nn.Module, x: np.ndarray) -> np.ndarray:
+    model.eval()
+    with dc.no_grad():
+        return model(dc.tensor(x)).data
+
+
+def sweep(data: dict, epochs: int, seed: int, build_fn: Callable[[], nn.Module] = build) -> dict:
+    """Validation accuracy per epoch for every learning rate in ``SWEEP_LRS``; the test split
+    is never loaded."""
+    table = {}
+    for lr in SWEEP_LRS:
+        print(f"--- lr {lr:g}")
+        _, history = train(data, lr, epochs, seed, build_fn)
+        table[f"{lr:g}"] = history.metrics["val_accuracy"]
+    best_lr, best_epoch, best_acc = max(
+        ((lr, e + 1, acc) for lr, accs in table.items() for e, acc in enumerate(accs)),
+        key=lambda item: item[2],
+    )
+    print("validation accuracy by epoch:")
+    for lr, accs in table.items():
+        print(f"  lr {lr:>6}: " + " ".join(f"{a:.4f}" for a in accs))
+    print(f"best: lr {best_lr}, {best_epoch} epochs, val accuracy {best_acc:.4f}")
+    return {"val_accuracy": table, "best": {"lr": best_lr, "epochs": best_epoch, "acc": best_acc}}
+
+
+def main(argv: list[str] | None = None) -> dict:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--lr", type=float, default=LR)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
+    parser.add_argument("--synthetic", action="store_true", help="fake digits, no download")
+    parser.add_argument("--sweep", action="store_true", help="choose lr/epochs on val only")
+    parser.add_argument("--skip-test", action="store_true", help="never touch the test split")
+    args = parser.parse_args(argv)
+
+    data = {s: load_split(s, args.synthetic, args.root) for s in ("train", "val")}
+    source = "synthetic fake digits" if args.synthetic else "MNIST"
+    print(f"{source}: train {data['train'][0].shape}, val {data['val'][0].shape}")
+    if args.sweep:
+        result = sweep(data, args.epochs, args.seed)
+        out = run_dir("mnist_mlp_sweep")
+        result.update(epochs=args.epochs, seed=args.seed, batch_size=BATCH, data=source)
+        (out / "sweep.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(f"sweep record: {out / 'sweep.json'}")
+        return result
+
+    start = time.perf_counter()
+    model, history = train(data, args.lr, args.epochs, args.seed)
+    total_time = time.perf_counter() - start
+    results: dict = {
+        "data": source,
+        "val_accuracy": history.metrics["val_accuracy"][-1],
+        "mean_epoch_time_s": float(np.mean(history.epoch_time)),
+        "total_time_s": total_time,
+        "num_parameters": model.num_parameters(),
+    }
+    out = run_dir("mnist_mlp")
+
+    # Save, reload into a fresh model, and compare predictions. The test split is used for the
+    # comparison and the single-image demo only after training and model selection are over.
+    split = "val" if args.skip_test else "test"
+    x_eval, y_eval = (
+        data["val"] if args.skip_test else load_split("test", args.synthetic, args.root)
+    )
+    if not args.skip_test:
+        results["test_accuracy"] = float(np.mean(logits(model, x_eval).argmax(axis=1) == y_eval))
+        print(f"test accuracy (evaluated once): {results['test_accuracy']:.4f}")
+    model.save(out / "model.npz")
+    restored = build()
+    restored.load(out / "model.npz")
+    same = bool(np.array_equal(logits(model, x_eval), logits(restored, x_eval)))
+    results["identical_predictions_after_load"] = same
+    print(f"saved {out / 'model.npz'}; reloaded model gives identical {split} logits: {same}")
+
+    shown = []
+    for i in range(N_SHOWN):  # one image at a time, as a deployed model would see them
+        with dc.no_grad():
+            probs = dc.softmax(restored(dc.tensor(x_eval[i : i + 1])), axis=1).data[0]
+        pred = int(probs.argmax())
+        shown.append(
+            {"index": i, "label": int(y_eval[i]), "pred": pred, "prob": float(probs[pred])}
+        )
+        print(f"{split} image {i}: predicted {pred} (p = {probs[pred]:.3f}), label {y_eval[i]}")
+    results["single_predictions"] = shown
+
+    plt = pyplot()
+    if plt is not None:
+        epochs = np.arange(1, len(history.train_loss) + 1)
+        fig, ax = plt.subplots(figsize=(6.5, 4))
+        ax.plot(epochs, history.train_loss, marker="o", label="train loss")
+        ax.plot(epochs, history.val_loss, marker="o", label="val loss")
+        ax.set(xlabel="epoch", ylabel="cross-entropy", title=f"MLP on {source}")
+        acc_ax = ax.twinx()
+        acc_ax.plot(epochs, history.metrics["val_accuracy"], "g--", marker=".", label="val acc")
+        acc_ax.set_ylabel("validation accuracy")
+        lines = ax.get_legend_handles_labels()
+        extra = acc_ax.get_legend_handles_labels()
+        ax.legend(lines[0] + extra[0], lines[1] + extra[1], loc="center right")
+        save_figure(fig, "mnist_mlp_loss.png")
+
+        fig, axes = plt.subplots(1, N_SHOWN, figsize=(1.6 * N_SHOWN, 2.2))
+        for ax, item in zip(axes, shown, strict=True):
+            image = x_eval[item["index"]].reshape(28, 28) * STD + MEAN
+            ax.imshow(image, cmap="gray_r", vmin=0, vmax=1)
+            ok = item["pred"] == item["label"]
+            ax.set_title(
+                f"pred {item['pred']} ({item['prob']:.2f})\nlabel {item['label']}",
+                fontsize=9,
+                color="black" if ok else "red",
+            )
+            ax.axis("off")
+        save_figure(fig, "mnist_mlp_predictions.png")
+
+    training.run_record(
+        out / "record.json",
+        model=model,
+        hyperparameters={
+            "lr": args.lr,
+            "epochs": args.epochs,
+            "batch_size": BATCH,
+            "optimizer": "Adam",
+            "loss": "CrossEntropyLoss",
+        },
+        seed=args.seed,
+        init_scheme="torch default U(-1/sqrt(in), 1/sqrt(in))",
+        history=history,
+        extra=results,
+    )
+    print(f"run record: {out / 'record.json'}")
+    return results
+
+
+if __name__ == "__main__":
+    main()

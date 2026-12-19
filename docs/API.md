@@ -2,8 +2,8 @@
 
 This page lists the frozen public surface. Signatures are enforced by `tests/unit/test_api_surface.py`;
 semantics are in each docstring and in `docs/DESIGN_DECISIONS.md`. **Built** means implemented and tested
-in step 1, in step 2 lane A (ops and functional; conventions in `docs/OPS.md`) or in step 2 lane B (nn, optim,
-data, serialization, training, metrics). Everything else is a stub that raises `NotImplementedError("<name>: implemented in step 2/3")`.
+in any step; op conventions are in `docs/OPS.md`. A name not yet built would be a stub that raises
+`NotImplementedError("<name>: implemented in step 2/3")`; as of step 3 every name below is built.
 Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax(dim)`, `LogSoftmax(dim)` and
 `flatten(start_dim, end_dim)`.
 
@@ -40,8 +40,8 @@ plus the grad-mode names above. **Built.**
 ## `diffcore.functional` (`F`)
 
 **Built:** `relu leaky_relu sigmoid tanh softmax log_softmax logsumexp dropout linear flatten mse_loss l1_loss
-binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
-**Built (step 3 lane A):** `conv2d max_pool2d avg_pool2d batch_norm layer_norm` (conventions in `docs/OPS.md`).
+binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`;
+`conv2d max_pool2d avg_pool2d batch_norm layer_norm` (conventions in `docs/OPS.md`).
 
 ## `diffcore.nn`
 
@@ -49,8 +49,7 @@ binary_cross_entropy binary_cross_entropy_with_logits cross_entropy nll_loss`.
 children modules train eval zero_grad state_dict load_state_dict num_parameters save load`), `Parameter`,
 `Sequential`, `ModuleList`, `Linear`, `Dropout`, `Flatten`, `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`,
 `Softmax`, `LogSoftmax`, `MSELoss`, `L1Loss`, `BCELoss`, `BCEWithLogitsLoss`, `CrossEntropyLoss`,
-`NLLLoss`.
-**Built (step 3 lane A):** `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
+`NLLLoss`, `BatchNorm1d`, `LayerNorm`, `Conv2d`, `MaxPool2d`, `AvgPool2d`.
 `nn.init`: `calculate_gain uniform_ normal_ constant_ zeros_ ones_ xavier_uniform_ xavier_normal_
 kaiming_uniform_ kaiming_normal_`.
 
@@ -62,8 +61,8 @@ kaiming_uniform_ kaiming_normal_`.
 ## `diffcore.data`
 
 **Built:** `Dataset`, `TensorDataset`, `DataLoader`; `data.synthetic`: `make_regression make_blobs make_xor
-make_spirals make_fake_digits`.
-**Stub:** `load_mnist(split='train', root=None, normalize=True, flatten=True, download=True)` (D33).
+make_spirals make_fake_digits`; `load_mnist(split='train', root=None, normalize=True, flatten=True,
+download=True)` (D23, D33: S3 IDX mirror, GCS npz fallback, pinned SHA-256, atomic download).
 
 ## Other modules
 
@@ -72,7 +71,7 @@ make_spirals make_fake_digits`.
 | `diffcore.random` | `manual_seed`, `get_generator` | Built |
 | `diffcore.testing` | `gradcheck`, `GradcheckResult`, `GradcheckError`, `assert_close`, `FLOAT64_TOL`, `FLOAT64_FUSED_TOL`, `FLOAT32_TOL` | Built |
 | `diffcore.serialization` | `FORMAT_VERSION`, `save`, `load` | Built |
-| `diffcore.viz` | `to_dot`, `render` | Built (step 3 lane A) |
+| `diffcore.viz` | `to_dot`, `render` | Built |
 | `diffcore.training` | `History`, `fit`, `evaluate`, `run_record` | Built |
 | `diffcore.metrics` | `accuracy`, `confusion_matrix`, `mse`, `mae`, `r2` | Built |
 | `diffcore._broadcast` | `unbroadcast(grad, shape)` (internal, used by every rule) | Built |
