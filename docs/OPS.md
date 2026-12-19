@@ -40,7 +40,7 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 |---|---|---|---|---|
 | `sqrt` | `np.sqrt` | `g / (2 sqrt(x))` | sqrt(0) has an **infinite gradient** and sqrt(x < 0) is nan: reported, not clipped (D12) | G `test_ops_elementwise.py`, R `test_ops_elementwise_reference.py`, U |
 | `abs` | `np.abs` | `g * sgn(x)` | **abs'(0) = 0** (D12). The gradient is also 0 at nan (torch's `sgn(nan) = 0`) | G, R `test_abs_including_zero`, U |
-| `clip` / `clamp` | `np.clip` | `g` where `min <= x <= max`, else 0 | **closed interval** as D12 states. See the open question below. nan inputs: value nan, gradient 0. `min > max` gives `max` everywhere. Both bounds None raises `ValueError` | G, R, U |
+| `clip` / `clamp` | scalar bounds: `np.clip`. Two tensor bounds: fused `ClipTensor`, `minimum(maximum(x, min), max)`. One tensor bound: `maximum` / `minimum` | scalar bounds: `g` where `min < x < max` (**open interval**), else 0. Tensor bounds: `x`, `min` and `max` each get a share; see the edge-case column | torch 2.16 (D57). **Scalar bounds: gradient 0 at `x == min` and `x == max`**; nan gets gradient 0. **Tensor bounds: a tie with a bound splits 0.5/0.5** (all to `x` when `min == max`); `min > max` sends everything to `max`; nan in `x` gives `x` the full gradient and the bounds none. Bounds broadcast (D10). `min > max` gives `max` everywhere. Both bounds None raises `ValueError`; a scalar bound mixed with a tensor bound raises `TypeError` (torch) | G `test_clip_and_clamp`, `test_clip_tensor_bounds`; R `test_clip_at_exact_scalar_bounds_matches_torch`, `test_clip_tensor_bounds_full_grid_matches_torch` (grid {0, 0.5, 1, nan}^3), `test_clip_tensor_bounds_broadcasting`; U |
 | `maximum`, `minimum` | `np.maximum` / `np.minimum` (nan propagates) | torch's rule: **ties split 0.5/0.5**, the losing side gets 0 | nan gives the full `g` to both sides. Both gradients go through `unbroadcast` (D10) | G (7 broadcasting cases, both orders), R (ties, nan), U |
 | `where(cond, a, b)` | `np.where` | `unbroadcast(where(cond, g, 0))` to `a`, the complement to `b`. `cond` gets none | `cond` must be bool (`TypeError`, as torch). Three-way broadcasting | G (6 shape cases), R, U |
 | comparisons `< <= > >= == !=` | NumPy, from step 1 (`Tensor._compare`) | none | bool output, no graph, broadcasting, Tensor/ndarray/scalar operands | U `test_comparisons_broadcast_and_record_no_graph` |
@@ -80,16 +80,6 @@ float targets for `nll_loss`, raise `ValueError`. Mixed float32/float64 follows 
 | `linear(x, w, b)` | `x @ w.T + b` | from matmul, transpose and add (`unbroadcast` for `b`) | any number of leading batch dims, and 1-D `x` | G, R, U |
 | `dropout(x, p, training, generator)` | `x * mask / (1 - p)` with `mask = U[0,1) >= p` from D21's generator or `generator` | `g * mask / (1 - p)` | `training=False` or `p = 0` returns `x` itself. `p = 1` gives zeros (`x * 0`). `p` outside [0, 1] raises. torch's random stream is not reproduced (D21): the reference test applies DiffCore's mask with torch's formula | G (fixed generator), R `test_dropout_matches_torch_formula`, U |
 | `flatten` | delegates to `dc.flatten` | | | G, R |
-
-## Open question: clip gradient at the exact bounds
-
-D12 says clip "passes gradient 1 on the closed interval [min, max] and 0 outside" and that the
-conventions match torch. torch 2.16 disagrees at the bounds themselves: with scalar bounds
-`torch.clamp` gives gradient **0** at `x == min` and `x == max` (an open interval), and with
-tensor bounds it gives 0.5 there. DiffCore implements D12 as written (gradient 1 at the bounds).
-`tests/reference/test_ops_elementwise_reference.py::test_clip_at_exact_bounds_differs_from_torch`
-pins both behaviours, and every other clip reference test uses inputs off the bounds. Changing
-to torch's convention would be a one-line edit in `Clip.backward` plus a recorded decision.
 
 ## Numerical stability (SPEC 3.3, D14)
 

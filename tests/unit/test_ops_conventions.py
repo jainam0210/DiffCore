@@ -29,9 +29,25 @@ def test_leaky_relu_gradient_at_zero_is_the_slope() -> None:
     np.testing.assert_array_equal(g, [0.2, 0.2, 1.0])
 
 
-def test_clip_gradient_on_closed_interval() -> None:
-    g = grad_of(lambda a: dc.clip(a, -1.0, 1.0), leaf([-2.0, -1.0, 0.0, 1.0, 2.0]))
-    np.testing.assert_array_equal(g, [0.0, 1.0, 1.0, 1.0, 0.0])
+def test_clip_scalar_bounds_gradient_is_zero_at_the_bounds() -> None:
+    """D57 (torch 2.16): open interval for scalar bounds; nan gets 0."""
+    g = grad_of(lambda a: dc.clip(a, -1.0, 1.0), leaf([-2.0, -1.0, 0.0, 1.0, 2.0, np.nan]))
+    np.testing.assert_array_equal(g, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+    np.testing.assert_array_equal(grad_of(lambda a: dc.clip(a, min=0.0), leaf([0.0, 1.0])), [0, 1])
+
+
+def test_clip_tensor_bounds_split_ties() -> None:
+    """D57: a value on a tensor bound splits 0.5/0.5 with it; min == max gives all to x."""
+    x, lo, hi = leaf([0.0, 0.5, 1.0, np.nan, 0.5]), leaf([0.0] * 4 + [0.5]), leaf([1.0] * 4 + [0.5])
+    dc.clip(x, lo, hi).sum().backward()
+    np.testing.assert_array_equal(x.grad, [0.5, 1.0, 0.5, 1.0, 1.0])
+    np.testing.assert_array_equal(lo.grad, [0.5, 0.0, 0.0, 0.0, 0.0])
+    np.testing.assert_array_equal(hi.grad, [0.0, 0.0, 0.5, 0.0, 0.0])
+
+
+def test_clip_mixed_scalar_and_tensor_bounds_raise() -> None:
+    with pytest.raises(TypeError, match="both"):
+        dc.clip(leaf([1.0]), leaf([0.0]), 2.0)
 
 
 def test_clip_one_sided_and_inverted_bounds() -> None:

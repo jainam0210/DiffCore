@@ -48,6 +48,30 @@ def test_clip_and_clamp(lo: float | None, hi: float | None) -> None:
     assert gradcheck(lambda a: a.clip(min=lo, max=hi), [x])
 
 
+@pytest.mark.parametrize(
+    ("lo_shape", "hi_shape"),
+    [((3, 4), (3, 4)), ((4,), (3, 1)), ((), ()), ((1, 4), None), (None, (3, 1))],
+    ids=str,
+)
+def test_clip_tensor_bounds(lo_shape, hi_shape) -> None:  # type: ignore[no-untyped-def]
+    """D57 tensor bounds (broadcast, one- and two-sided): x and every bound get gradients.
+    clip_input() keeps x at least 0.05 away from the bounds -0.5 and 0.7, i.e. off the kinks."""
+    x = clip_input()
+    lo = None if lo_shape is None else dc.full(lo_shape, -0.5, dtype=dc.float64, requires_grad=True)
+    hi = None if hi_shape is None else dc.full(hi_shape, 0.7, dtype=dc.float64, requires_grad=True)
+    bounds = [b for b in (lo, hi) if b is not None]
+
+    def fn(a: dc.Tensor, *bs: dc.Tensor) -> dc.Tensor:
+        it = iter(bs)
+        return dc.clip(a, None if lo is None else next(it), None if hi is None else next(it))
+
+    np.testing.assert_array_equal(
+        fn(x, *bounds).data,
+        np.clip(x.data, None if lo is None else -0.5, None if hi is None else 0.7),
+    )
+    assert gradcheck(fn, [x, *bounds])
+
+
 # Broadcasting cases (D10, SPEC 3.1): same shape, scalar-to-tensor, vector-to-matrix,
 # singleton dims, multiple singleton dims, new leading dims.
 SHAPES = [

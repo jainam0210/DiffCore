@@ -42,17 +42,43 @@ def test_clip_inside_outside_and_nan(lo, hi, dtype: type, compare) -> None:  # t
     compare(lambda a: a.clamp(lo, hi), lambda a: a.clamp(lo, hi), [CLIP_INPUT], dtype)
 
 
-def test_clip_at_exact_bounds_differs_from_torch(dtype: type) -> None:
-    """D12 says the gradient is 1 on the closed interval [min, max]. torch 2.16 gives 0 at a
-    scalar bound (open interval). This test pins both behaviours so that the discrepancy is
-    visible; it is reported for a decision (docs/OPS.md, "Open questions")."""
-    x = np.array([-0.5, 0.7, 0.0], dtype=dtype)
-    d = dc.tensor(x, requires_grad=True)
+@pytest.mark.parametrize(("lo", "hi"), [(-0.5, 0.7), (-0.5, None), (None, 0.7), (0.5, 0.5)])
+def test_clip_at_exact_scalar_bounds_matches_torch(lo, hi, dtype: type, compare) -> None:  # type: ignore[no-untyped-def]
+    """D57: with scalar bounds torch 2.16 gives gradient 0 at x == min and x == max."""
+    x = np.array([-0.5, 0.7, 0.0, 0.5, -0.6, 0.8, np.nan])
+    compare(lambda a: dc.clip(a, lo, hi), lambda a: torch.clamp(a, lo, hi), [x], dtype)
+    d = dc.tensor(x[:3].astype(dtype), requires_grad=True)
     dc.clip(d, -0.5, 0.7).sum().backward()
-    t = torch.tensor(x, requires_grad=True)
-    torch.clamp(t, -0.5, 0.7).sum().backward()
-    np.testing.assert_array_equal(d.grad, [1.0, 1.0, 1.0])  # D12 as written
-    np.testing.assert_array_equal(t.grad.numpy(), [0.0, 0.0, 1.0])  # torch 2.16
+    np.testing.assert_array_equal(d.grad, [0.0, 0.0, 1.0])  # the D57 values themselves
+
+
+_GRID = np.array(np.meshgrid(*[[0.0, 0.5, 1.0, np.nan]] * 3, indexing="ij")).reshape(3, -1)
+
+
+def test_clip_tensor_bounds_full_grid_matches_torch(dtype: type, compare) -> None:
+    """D57: two tensor bounds; x, min and max each range over {0, 0.5, 1, nan}, so the grid
+    covers ties with either bound (0.5 split), min == max, min > max and nan anywhere."""
+    compare(lambda a, lo, hi: dc.clip(a, lo, hi), torch.clamp, list(_GRID), dtype)
+    compare(lambda a, lo: dc.clip(a, lo), lambda a, lo: torch.clamp(a, lo), list(_GRID[:2]), dtype)
+    compare(lambda a, hi: a.clamp(max=hi), lambda a, hi: a.clamp(max=hi), list(_GRID[::2]), dtype)
+
+
+@pytest.mark.parametrize(
+    "shapes", [((3, 4), (4,), (3, 1)), ((), (2, 3), (3,)), ((2, 3), (), ())], ids=str
+)
+def test_clip_tensor_bounds_broadcasting(shapes, dtype: type, compare) -> None:  # type: ignore[no-untyped-def]
+    a, lo, hi = (np.round(u(s), 1) for s in shapes)  # rounding puts some values on the bounds
+    lo = np.minimum(lo, -0.5)
+    compare(lambda x, mn, mx: dc.clip(x, mn, mx), torch.clamp, [a, lo, hi], dtype)
+
+
+def test_clip_mixed_scalar_and_tensor_bounds_raise_like_torch() -> None:
+    with pytest.raises(TypeError):
+        torch.clamp(torch.ones(2), torch.zeros(2), 1.0)
+    with pytest.raises(TypeError, match="both"):
+        dc.clip(dc.ones(2), dc.zeros(2), 1.0)
+    with pytest.raises(TypeError, match="both"):
+        dc.clip(dc.ones(2), 0.0, np.ones(2))
 
 
 SHAPES = [

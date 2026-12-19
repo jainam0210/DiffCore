@@ -204,13 +204,47 @@ class Clip(Function):
     @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> Grads:
         (a,) = ctx.saved_tensors
-        # torch clamp_backward: pass g on the closed interval [lo, hi]; nan inputs get 0
+        # torch 2.16 clamp_backward with scalar bounds (D57): pass g on the open interval
+        # (lo, hi); exactly at a bound, outside it and at nan the gradient is 0
         inside = np.ones(np.shape(a), dtype=bool)
         if ctx.lo is not None:
-            inside &= np.greater_equal(a, ctx.lo)
+            inside &= np.greater(a, ctx.lo)
         if ctx.hi is not None:
-            inside &= np.less_equal(a, ctx.hi)
+            inside &= np.less(a, ctx.hi)
         return (np.where(inside, g, np.zeros((), g.dtype)),)
+
+
+class ClipTensor(Function):
+    """torch ``clamp.Tensor`` with two tensor bounds (D57); one-sided tensor bounds use
+    :class:`Maximum` / :class:`Minimum`, which is what torch's gradients reduce to there."""
+
+    @staticmethod
+    def forward(ctx: Context, a: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+        ctx.save_for_backward(a, lo, hi)
+        return np.minimum(np.maximum(a, lo), hi)  # nan in any operand propagates; lo > hi gives hi
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        a, lo, hi = ctx.saved_tensors
+        na, nlo, nhi = ctx.needs_input_grad
+        # Masks measured against torch 2.16 on a full grid of {0, 0.5, 1, nan}^3 (D57). Every
+        # comparison with nan is False, so a nan input passes g to `a` and none to the bounds.
+        below, above = np.less(a, lo), np.greater(a, hi)
+        lo_lt_hi, lo_le_hi = np.less(lo, hi), np.less_equal(lo, hi)
+        zero, half = np.zeros((), g.dtype), g / 2
+        ga = glo = ghi = None
+        if na:
+            tie = lo_lt_hi & (np.equal(a, lo) | np.equal(a, hi))
+            ga = unbroadcast(np.where(below | above, zero, np.where(tie, half, g)), np.shape(a))
+        if nlo:
+            tie = lo_lt_hi & np.equal(a, lo)
+            glo = np.where(below & lo_le_hi, g, np.where(tie, half, zero))
+            glo = unbroadcast(np.broadcast_to(glo, g.shape), np.shape(lo))
+        if nhi:
+            tie = lo_lt_hi & np.equal(a, hi)
+            ghi = np.where(np.greater(lo, hi) | (above & lo_le_hi), g, np.where(tie, half, zero))
+            ghi = unbroadcast(np.broadcast_to(ghi, g.shape), np.shape(hi))
+        return ga, glo, ghi
 
 
 def _tie_split(g: np.ndarray, a: Any, b: Any, loses: Any) -> np.ndarray:
@@ -329,16 +363,37 @@ def abs(a: Operand) -> Tensor:
     return Abs.apply(a)
 
 
-def clip(a: Operand, min: float | None = None, max: float | None = None) -> Tensor:
-    """Clamp ``a`` into ``[min, max]`` (torch ``clamp``). The gradient is 1 on the closed interval
-    and 0 outside (D12); nan inputs stay nan with gradient 0. Either bound may be None, but not
-    both (``ValueError``, torch raises too). If ``min > max`` every element becomes ``max``."""
+def clip(
+    a: Operand, min: float | Tensor | None = None, max: float | Tensor | None = None
+) -> Tensor:
+    """Clamp ``a`` into ``[min, max]`` (torch ``clamp``). Either bound may be None, but not both
+    (``ValueError``, torch raises too). If ``min > max`` every element becomes ``max``.
+
+    Gradients match torch 2.16 (D57). With scalar bounds the gradient is 1 strictly inside
+    ``(min, max)`` and 0 at the bounds, outside them and at nan. Tensor (or ndarray) bounds
+    broadcast (D10) and receive gradients: a value equal to a bound splits the gradient 0.5/0.5
+    with it (unless ``min == max``), and nan passes the full gradient to ``a``. A single tensor
+    bound is exactly :func:`maximum` / :func:`minimum`. Mixing a scalar and a tensor bound raises
+    ``TypeError``, as in torch."""
     if min is None and max is None:
         raise ValueError("clip: at least one of min and max must not be None")
+    from diffcore.tensor import Tensor  # runtime import: tensor.py imports this module
+
+    lo_t, hi_t = isinstance(min, Tensor | np.ndarray), isinstance(max, Tensor | np.ndarray)
+    if (lo_t and max is not None and not hi_t) or (hi_t and min is not None and not lo_t):
+        raise TypeError("clip: min and max must both be Tensors or both be numbers (torch)")
+    if lo_t and hi_t:
+        return ClipTensor.apply(a, min, max)
+    if lo_t:
+        return maximum(a, min)
+    if hi_t:
+        return minimum(a, max)
     return Clip.apply(a, lo=min, hi=max)
 
 
-def clamp(a: Operand, min: float | None = None, max: float | None = None) -> Tensor:
+def clamp(
+    a: Operand, min: float | Tensor | None = None, max: float | Tensor | None = None
+) -> Tensor:
     """Alias of :func:`clip` (torch name)."""
     return clip(a, min, max)
 
