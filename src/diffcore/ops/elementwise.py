@@ -166,6 +166,110 @@ class Log(Function):
         return (g / a,)
 
 
+class Sqrt(Function):
+    @staticmethod
+    def forward(ctx: Context, a: np.ndarray) -> np.ndarray:
+        out = np.sqrt(a)
+        ctx.save_for_backward(out)
+        return out
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        (out,) = ctx.saved_tensors
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return (g / (2 * out),)  # torch: grad / (2 * result); inf at 0
+
+
+class Abs(Function):
+    @staticmethod
+    def forward(ctx: Context, a: np.ndarray) -> np.ndarray:
+        ctx.save_for_backward(a)
+        return np.abs(a)
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        (a,) = ctx.saved_tensors
+        # torch sgn: 1, -1, or 0 at 0 (abs'(0) = 0, D12) and also 0 at nan
+        sign = np.greater(a, 0).astype(g.dtype) - np.less(a, 0).astype(g.dtype)
+        return (g * sign,)
+
+
+class Clip(Function):
+    @staticmethod
+    def forward(ctx: Context, a: np.ndarray, lo: Any = None, hi: Any = None) -> np.ndarray:
+        ctx.save_for_backward(a)
+        ctx.lo, ctx.hi = lo, hi
+        return np.clip(a, lo, hi)
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        (a,) = ctx.saved_tensors
+        # torch clamp_backward: pass g on the closed interval [lo, hi]; nan inputs get 0
+        inside = np.ones(np.shape(a), dtype=bool)
+        if ctx.lo is not None:
+            inside &= np.greater_equal(a, ctx.lo)
+        if ctx.hi is not None:
+            inside &= np.less_equal(a, ctx.hi)
+        return (np.where(inside, g, np.zeros((), g.dtype)),)
+
+
+def _tie_split(g: np.ndarray, a: Any, b: Any, loses: Any) -> np.ndarray:
+    """torch's maximum/minimum rule: ``g / 2`` on ties, 0 where this side lost, ``g`` else."""
+    zero = np.zeros((), g.dtype)
+    return np.where(loses, zero, np.where(np.equal(a, b), g / 2, g))
+
+
+class Maximum(Function):
+    @staticmethod
+    def forward(ctx: Context, a: Any, b: Any) -> np.ndarray:
+        ctx.save_for_backward(a, b)
+        return np.maximum(a, b)  # nan propagates, as in torch
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        a, b = ctx.saved_tensors
+        na, nb = ctx.needs_input_grad
+        ga = unbroadcast(_tie_split(g, a, b, np.less(a, b)), np.shape(a)) if na else None
+        gb = unbroadcast(_tie_split(g, a, b, np.greater(a, b)), np.shape(b)) if nb else None
+        return ga, gb
+
+
+class Minimum(Function):
+    @staticmethod
+    def forward(ctx: Context, a: Any, b: Any) -> np.ndarray:
+        ctx.save_for_backward(a, b)
+        return np.minimum(a, b)
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        a, b = ctx.saved_tensors
+        na, nb = ctx.needs_input_grad
+        ga = unbroadcast(_tie_split(g, a, b, np.greater(a, b)), np.shape(a)) if na else None
+        gb = unbroadcast(_tie_split(g, a, b, np.less(a, b)), np.shape(b)) if nb else None
+        return ga, gb
+
+
+class Where(Function):
+    @staticmethod
+    def forward(ctx: Context, cond: Any, a: Any, b: Any) -> np.ndarray:
+        cond = np.asarray(cond)
+        if cond.dtype != np.bool_:
+            raise TypeError(f"where: condition must be a bool tensor, got dtype {cond.dtype}")
+        ctx.save_for_backward(cond)
+        ctx.shapes = (np.shape(a), np.shape(b))
+        return np.where(cond, a, b)
+
+    @staticmethod
+    def backward(ctx: Context, g: np.ndarray) -> Grads:
+        (cond,) = ctx.saved_tensors
+        sa, sb = ctx.shapes
+        _, na, nb = ctx.needs_input_grad
+        zero = np.zeros((), g.dtype)
+        ga = unbroadcast(np.where(cond, g, zero), sa) if na else None
+        gb = unbroadcast(np.where(cond, zero, g), sb) if nb else None
+        return None, ga, gb
+
+
 def add(a: Operand, b: Operand) -> Tensor:
     """Elementwise ``a + b`` with NumPy broadcasting and NumPy 2 dtype promotion (torch ``add``)."""
     return Add.apply(a, b)
@@ -215,39 +319,46 @@ def log(a: Operand) -> Tensor:
 
 def sqrt(a: Operand) -> Tensor:
     """Elementwise square root (torch ``sqrt``). ``sqrt(0)`` has an infinite gradient, reported
-    and not clipped (D12)."""
-    raise NotImplementedError("sqrt: implemented in step 2/3")
+    and not clipped (D12); ``sqrt(x < 0)`` is nan. Gradient ``g / (2 * sqrt(a))``."""
+    return Sqrt.apply(a)
 
 
 def abs(a: Operand) -> Tensor:
-    """Elementwise absolute value (torch ``abs``) with ``abs'(0) = 0`` (D12)."""
-    raise NotImplementedError("abs: implemented in step 2/3")
+    """Elementwise absolute value (torch ``abs``) with ``abs'(0) = 0`` (D12); the gradient is
+    ``g * sign(a)``, with sign 0 at 0 and at nan (torch)."""
+    return Abs.apply(a)
 
 
 def clip(a: Operand, min: float | None = None, max: float | None = None) -> Tensor:
     """Clamp ``a`` into ``[min, max]`` (torch ``clamp``). The gradient is 1 on the closed interval
-    and 0 outside (D12). Either bound may be None."""
-    raise NotImplementedError("clip: implemented in step 2/3")
+    and 0 outside (D12); nan inputs stay nan with gradient 0. Either bound may be None, but not
+    both (``ValueError``, torch raises too). If ``min > max`` every element becomes ``max``."""
+    if min is None and max is None:
+        raise ValueError("clip: at least one of min and max must not be None")
+    return Clip.apply(a, lo=min, hi=max)
 
 
 def clamp(a: Operand, min: float | None = None, max: float | None = None) -> Tensor:
     """Alias of :func:`clip` (torch name)."""
-    raise NotImplementedError("clamp: implemented in step 2/3")
+    return clip(a, min, max)
 
 
 def maximum(a: Operand, b: Operand) -> Tensor:
     """Elementwise maximum of two operands with broadcasting (torch ``maximum``). Ties split the
-    gradient 0.5/0.5 (D12)."""
-    raise NotImplementedError("maximum: implemented in step 2/3")
+    gradient 0.5/0.5 (D12); nan propagates and both sides then get the full gradient (torch).
+    Both gradients are reduced with ``unbroadcast`` (D10)."""
+    return Maximum.apply(a, b)
 
 
 def minimum(a: Operand, b: Operand) -> Tensor:
     """Elementwise minimum of two operands with broadcasting (torch ``minimum``). Ties split the
-    gradient 0.5/0.5 (D12)."""
-    raise NotImplementedError("minimum: implemented in step 2/3")
+    gradient 0.5/0.5 (D12); nan propagates and both sides then get the full gradient (torch).
+    Both gradients are reduced with ``unbroadcast`` (D10)."""
+    return Minimum.apply(a, b)
 
 
 def where(condition: Operand, a: Operand, b: Operand) -> Tensor:
     """Pick ``a`` where ``condition`` is true, else ``b``, with broadcasting (torch ``where``).
-    The gradient flows to the selected value branch; ``condition`` gets none (D12)."""
-    raise NotImplementedError("where: implemented in step 2/3")
+    The gradient flows to the selected value branch; ``condition`` gets none (D12). The
+    condition must have dtype bool (``TypeError`` otherwise, as in torch)."""
+    return Where.apply(condition, a, b)
