@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "diffcore"
+dynamic = ["version"]
+description = "Educational CPU-only deep learning framework with reverse-mode autodiff, built on NumPy."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jainam" }]
+keywords = ["autograd", "deep-learning", "education", "numpy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Education",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov", "hypothesis", "ruff"]
+ref = ["torch"]
+viz = ["matplotlib"]
+bench = ["psutil"]
+
+[tool.hatch.version]
+path = "src/diffcore/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/diffcore"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["*.md"]  # ruff >= 0.17 would reformat code blocks in docs
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+
+[tool.ruff.lint.per-file-ignores]
+# The frozen signature table is data: one entry per line keeps diffs reviewable.
+"tests/unit/test_api_surface.py" = ["E501"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = [
+    "reference: compares against PyTorch (needs the 'ref' extra)",
+    "slow: takes more than about 10 seconds",
+    "network: performs real downloads",
+]
