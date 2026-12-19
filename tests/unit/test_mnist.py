@@ -258,6 +258,21 @@ def test_corrupt_cached_file_is_rejected(
     assert fake.calls == []  # a bad cache is reported, never silently re-downloaded
 
 
+def test_corrupt_cached_half_of_an_idx_pair_is_rejected(
+    tmp_path: Path, fake: FakeDownloader, mirror
+) -> None:
+    # Only the images file is cached, and it is corrupt: the loader must report it rather than
+    # download the labels and then fall back to the npz mirror (D59).
+    name = "t10k-images-idx3-ubyte.gz"
+    data = bytearray((mirror["dir"] / name).read_bytes())
+    data[-1] ^= 0xFF
+    (tmp_path / name).write_bytes(bytes(data))
+    with pytest.raises(ValueError, match="SHA-256 mismatch.*delete it"):
+        load_mnist("test", root=tmp_path)
+    assert fake.calls == []
+    assert _leftovers(tmp_path) == [name]
+
+
 def test_missing_files_without_download_raise(tmp_path: Path, fake: FakeDownloader) -> None:
     with pytest.raises(FileNotFoundError, match="download=False"):
         load_mnist("train", root=tmp_path, download=False)

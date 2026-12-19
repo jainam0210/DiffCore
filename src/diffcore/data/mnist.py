@@ -1,4 +1,4 @@
-"""MNIST loading with mirrors, checksums and caching (D23, D33).
+"""MNIST loading with mirrors, checksums and caching (D23, D33, D59, D67).
 
 Sources, tried in order when a file is missing from the cache:
 
@@ -119,7 +119,8 @@ def _raw_split(which: str, cache: Path, download: bool) -> tuple[np.ndarray, np.
     """uint8 images ``(N, 28, 28)`` and labels ``(N,)`` of the ``'train'`` or ``'test'`` file.
 
     Order: the IDX files if both are cached, else the cached npz, else download (IDX mirror,
-    then the npz fallback). Cached files are verified on every load; a mismatch raises."""
+    then the npz fallback). Cached files are verified on every load and a mismatch raises,
+    also for one cached IDX file whose partner is missing, before anything is downloaded (D59)."""
     (img_name, lbl_name), (img_key, lbl_key) = _SOURCES[which]
     idx_paths = [cache / img_name, cache / lbl_name]
     npz_path = cache / _NPZ_FILE
@@ -133,6 +134,9 @@ def _raw_split(which: str, cache: Path, download: bool) -> tuple[np.ndarray, np.
             f"{_NPZ_FILE}) and download=False. Pass download=True, or use "
             "diffcore.data.synthetic.make_fake_digits for an offline stand-in."
         )
+    for path in idx_paths:  # a cached half of a pair is checked now: a bad cache raises (D59)
+        if path.exists():
+            _verify(path, _IDX_FILES[path.name][0])
     cache.mkdir(parents=True, exist_ok=True)
     errors: list[str] = []
     try:
