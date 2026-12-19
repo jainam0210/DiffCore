@@ -133,8 +133,53 @@ def batch_norm(
 ) -> Tensor:
     """Batch normalisation of ``(N, C)`` input (torch ``F.batch_norm``). In training it uses the
     biased batch variance and updates the running stats in place, running_var with the unbiased
-    variance; otherwise it uses the running stats (D16)."""
-    raise NotImplementedError("batch_norm: implemented in step 2/3")
+    variance; otherwise it uses the running stats (D16).
+
+    ``out = (x - mean) / sqrt(var + eps) * weight + bias``, composed from differentiable
+    primitives (mean, two-pass var, sub, add, sqrt, div, mul), so its gradient comes from those
+    ops. In training, ``mean`` and ``var`` are the batch mean and biased variance over axis 0 and
+    each running stat that is not None is updated in place, outside the graph:
+    ``r = (1 - momentum) * r + momentum * stat``, with the unbiased variance
+    ``var * N / (N - 1)`` for ``running_var``. Training with ``N == 1`` raises ``ValueError``
+    (torch). In evaluation both running stats are required (``ValueError`` otherwise) and enter as
+    constants. ``weight`` and ``bias`` have shape ``(C,)`` and are optional. Only 2-D input is
+    supported. The running stats must be ndarrays; an update into a float32 buffer is rounded
+    to float32."""
+    name = "batch_norm"
+    xd = _array(x)
+    if xd.ndim != 2:
+        raise ValueError(f"{name}: expected 2-D input (N, C), got shape {xd.shape}")
+    if xd.dtype.kind != "f":
+        raise TypeError(f"{name}: input must have a floating dtype, got {xd.dtype}")
+    c = xd.shape[1]
+    for what, value in (("running_mean", running_mean), ("running_var", running_var)):
+        if value is not None and (not isinstance(value, np.ndarray) or value.shape != (c,)):
+            raise ValueError(
+                f"{name}: {what} must be an ndarray of shape ({c},), got "
+                f"{getattr(value, 'shape', type(value).__name__)}"
+            )
+    _check_affine(name, weight, bias, (c,))
+    if training:
+        n = xd.shape[0]
+        if n <= 1:
+            raise ValueError(
+                f"{name}: expected more than 1 value per channel when training, got input "
+                f"shape {xd.shape}"
+            )
+        mean: Any = _reduce.mean(x, axis=0)
+        var: Any = _reduce.var(x, axis=0, correction=0)
+        if running_mean is not None:
+            running_mean[...] = (1 - momentum) * running_mean + momentum * mean.data
+        if running_var is not None:
+            running_var[...] = (1 - momentum) * running_var + momentum * (var.data * n / (n - 1))
+    else:
+        if running_mean is None or running_var is None:
+            raise ValueError(
+                f"{name}: running_mean and running_var must be given when training=False"
+            )
+        mean, var = running_mean, running_var
+    out = _ew.div(_ew.sub(x, mean), _ew.sqrt(_ew.add(var, eps)))
+    return _affine(out, weight, bias)
 
 
 def layer_norm(
@@ -145,8 +190,43 @@ def layer_norm(
     eps: float = 1e-5,
 ) -> Tensor:
     """Normalise over the trailing ``normalized_shape`` dims with the biased variance, then apply
-    the optional affine ``weight``/``bias`` (torch ``F.layer_norm``)."""
-    raise NotImplementedError("layer_norm: implemented in step 2/3")
+    the optional affine ``weight``/``bias`` (torch ``F.layer_norm``).
+
+    ``out = (x - mean) / sqrt(var + eps) * weight + bias`` with ``mean`` and ``var`` taken over
+    the last ``len(normalized_shape)`` axes (keepdims), composed from differentiable primitives.
+    ``normalized_shape`` (an int or a tuple) must equal the trailing shape of ``x`` and
+    ``weight``/``bias``, when given, must have exactly that shape; otherwise ``ValueError``."""
+    name = "layer_norm"
+    shape = (normalized_shape,) if isinstance(normalized_shape, int) else tuple(normalized_shape)
+    xd = _array(x)
+    if xd.dtype.kind != "f":
+        raise TypeError(f"{name}: input must have a floating dtype, got {xd.dtype}")
+    k = len(shape)
+    if k == 0 or xd.ndim < k or xd.shape[xd.ndim - k :] != shape:
+        raise ValueError(
+            f"{name}: normalized_shape {shape} must be non-empty and equal the trailing dims of "
+            f"the input shape {xd.shape}"
+        )
+    _check_affine(name, weight, bias, shape)
+    axes = tuple(range(-k, 0))
+    mean = _reduce.mean(x, axis=axes, keepdims=True)
+    var = _reduce.var(x, axis=axes, correction=0, keepdims=True)
+    out = _ew.div(_ew.sub(x, mean), _ew.sqrt(_ew.add(var, eps)))
+    return _affine(out, weight, bias)
+
+
+def _check_affine(name: str, weight: Any, bias: Any, shape: tuple[int, ...]) -> None:
+    for what, value in (("weight", weight), ("bias", bias)):
+        if value is not None and _array(value).shape != shape:
+            raise ValueError(f"{name}: {what} must have shape {shape}, got {_array(value).shape}")
+
+
+def _affine(out: Tensor, weight: Tensor | None, bias: Tensor | None) -> Tensor:
+    if weight is not None:
+        out = _ew.mul(out, weight)
+    if bias is not None:
+        out = _ew.add(out, bias)
+    return out
 
 
 # --------------------------------------------------------------------------- losses (D19)
