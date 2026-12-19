@@ -1,0 +1,152 @@
+"""Dtype defaults, promotion and validation (D5, D39)."""
+
+import warnings
+
+import numpy as np
+import pytest
+
+import diffcore as dc
+
+
+@pytest.mark.parametrize(
+    ("data", "dtype"),
+    [
+        (1.0, np.float32),
+        ([1.0, 2], np.float32),
+        ([[1.5]], np.float32),
+        ([], np.float32),
+        (1, np.int64),
+        ([1, 2, 3], np.int64),
+        (True, np.bool_),
+        ([True, False], np.bool_),
+        (np.float64(2.0), np.float64),
+        (np.arange(3, dtype=np.int32), np.int32),
+        (np.ones(2, dtype=np.float64), np.float64),
+        (np.ones(2, dtype=np.float32), np.float32),
+    ],
+)
+def test_default_dtypes(data, dtype) -> None:  # type: ignore[no-untyped-def]
+    assert dc.tensor(data).dtype == dtype
+
+
+def test_dtype_override() -> None:
+    assert dc.tensor([1, 2], dtype=dc.float64).dtype == np.float64
+    assert dc.tensor(np.ones(2), dtype="float32").dtype == np.float32
+    assert dc.tensor([1.7], dtype=np.int32).data[0] == 1
+
+
+def test_float16_converts_with_warning() -> None:
+    with pytest.warns(UserWarning, match="float16"):
+        t = dc.tensor(np.ones(2, dtype=np.float16))
+    assert t.dtype == np.float32
+    with pytest.warns(UserWarning):
+        assert dc.from_numpy(np.ones(2, dtype=np.float16)).dtype == np.float32
+
+
+@pytest.mark.parametrize(
+    "arr",
+    [
+        np.ones(2, dtype=np.uint8),
+        np.ones(2, dtype=np.int16),
+        np.ones(2, dtype=np.complex128),
+        np.array(["a"]),
+        np.array([object()]),
+    ],
+)
+def test_unsupported_dtypes_raise(arr: np.ndarray) -> None:
+    with pytest.raises(TypeError, match="unsupported dtype"):
+        dc.tensor(arr)
+    with pytest.raises(TypeError, match="unsupported dtype"):
+        dc.from_numpy(arr)
+
+
+def test_unsupported_requested_dtype_raises() -> None:
+    with pytest.raises(TypeError):
+        dc.tensor([1.0], dtype=np.float16)
+    with pytest.raises(TypeError):
+        dc.zeros(2, dtype=np.uint8)
+
+
+def test_equivalent_int64_spellings_are_canonical() -> None:
+    t = dc.tensor(np.ones(2, dtype=np.longlong))
+    assert t.dtype == np.int64
+
+
+@pytest.mark.parametrize("dtype", [dc.int64, dc.int32, dc.bool])
+def test_requires_grad_only_on_floats(dtype: np.dtype) -> None:
+    with pytest.raises(TypeError, match="floating"):
+        dc.tensor([1, 0], dtype=dtype, requires_grad=True)
+    t = dc.tensor([1, 0], dtype=dtype)
+    with pytest.raises(TypeError):
+        t.requires_grad = True
+
+
+def test_requires_grad_setter_on_leaf_and_non_leaf() -> None:
+    t = dc.tensor([1.0])
+    t.requires_grad = True
+    assert t.requires_grad
+    t.requires_grad = False
+    assert not t.requires_grad
+    y = dc.tensor([1.0], requires_grad=True) * 2
+    with pytest.raises(RuntimeError, match="leaf"):
+        y.requires_grad = False
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        (np.float32, np.float32, np.float32),
+        (np.float32, np.float64, np.float64),
+        (np.float64, np.float32, np.float64),
+        (np.int64, np.float32, np.float64),  # NumPy 2: int64 with float32 -> float64
+        (np.int32, np.float32, np.float64),
+        (np.int32, np.int64, np.int64),
+        (np.bool_, np.int32, np.int32),
+        (np.bool_, np.float32, np.float32),
+    ],
+)
+def test_binary_promotion_follows_numpy(a, b, expected) -> None:  # type: ignore[no-untyped-def]
+    x = dc.tensor(np.ones(2, dtype=a))
+    y = dc.tensor(np.ones(2, dtype=b))
+    assert (x + y).dtype == expected
+    assert (x * y).dtype == expected
+
+
+@pytest.mark.parametrize("scalar", [2, 2.5, True])
+def test_python_scalars_never_upcast_floats(scalar: object) -> None:
+    x = dc.tensor([1.0, 2.0])  # float32
+    for out in (x + scalar, scalar + x, x * scalar, x - scalar, scalar / x, x**scalar):
+        assert out.dtype == np.float32
+
+
+def test_python_float_with_int_tensor_promotes_to_float64() -> None:
+    assert (dc.tensor([1, 2]) * 2.5).dtype == np.float64
+    assert (dc.tensor([1, 2]) + 1).dtype == np.int64
+
+
+def test_int_division_gives_float64() -> None:
+    assert (dc.tensor([1, 2]) / dc.tensor([2, 2])).dtype == np.float64
+
+
+def test_float32_op_float64_grad_cast_back() -> None:
+    a = dc.tensor([1.0, 2.0], requires_grad=True)  # float32
+    b = dc.tensor([3.0, 4.0], dtype=dc.float64, requires_grad=True)
+    out = a * b
+    assert out.dtype == np.float64
+    out.sum().backward()
+    assert a.grad.dtype == np.float32 and b.grad.dtype == np.float64
+    np.testing.assert_array_equal(a.grad, [3.0, 4.0])
+
+
+def test_comparisons_return_bool_without_graph() -> None:
+    x = dc.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    for out in (x < 2, x <= 2, x > 2, x >= 2, x == 2, x != 2, x < dc.tensor([3.0, 1.0, 3.0])):
+        assert out.dtype == np.bool_ and not out.requires_grad and out.is_leaf
+    np.testing.assert_array_equal((x == 2).data, [False, True, False])
+
+
+def test_no_warnings_on_normal_construction() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        dc.tensor([1.0, 2.0])
+        dc.tensor(np.ones(3))
