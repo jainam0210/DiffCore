@@ -12,6 +12,9 @@ pytestmark = pytest.mark.reference
 
 RNG = np.random.default_rng(21)
 AXES = [None, 0, 1, -1, (0, 2)]
+# var/std gradients 2 (x - mean) g / (N - c) carry the mixed-sign sum behind the mean (D65); their
+# values sum non-negative squares, and max/min/logsumexp do not cancel.
+REDUCED = {name: (0,) for name in ("var", "var_biased", "std", "std_biased")}
 
 
 def _dim(axis: object, ndim: int) -> object:
@@ -44,7 +47,11 @@ TORCH = {
 def test_reduction(name: str, axis: object, keepdims: bool, dtype: type, compare) -> None:
     x = RNG.uniform(-3.0, 3.0, (2, 3, 4))
     compare(
-        lambda a: DC[name](a, axis, keepdims), lambda a: TORCH[name](a, axis, keepdims), [x], dtype
+        lambda a: DC[name](a, axis, keepdims),
+        lambda a: TORCH[name](a, axis, keepdims),
+        [x],
+        dtype,
+        reduced=REDUCED.get(name, ()),
     )
 
 
@@ -63,12 +70,18 @@ def test_ties_split_evenly(name: str, axis: object, dtype: type, compare) -> Non
 @pytest.mark.parametrize("name", ["max", "min", "logsumexp", "var", "std"])
 def test_nan_slice(name: str, dtype: type, compare) -> None:
     x = np.array([[1.0, np.nan, 3.0], [1.0, 2.0, 3.0]])
-    compare(lambda a: DC[name](a, 1, False), lambda a: TORCH[name](a, 1, False), [x], dtype)
+    compare(
+        lambda a: DC[name](a, 1, False),
+        lambda a: TORCH[name](a, 1, False),
+        [x],
+        dtype,
+        reduced=REDUCED.get(name, ()),
+    )
 
 
 def test_std_of_constant_slice_has_zero_gradient(dtype: type, compare) -> None:
     x = np.array([[2.0, 2.0, 2.0], [1.0, 2.0, 4.0]])
-    compare(lambda a: dc.std(a, 1), lambda a: torch.std(a, 1), [x], dtype)
+    compare(lambda a: dc.std(a, 1), lambda a: torch.std(a, 1), [x], dtype, reduced=REDUCED["std"])
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

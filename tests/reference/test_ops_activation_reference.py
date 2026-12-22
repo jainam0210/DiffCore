@@ -37,17 +37,20 @@ def test_sigmoid_tanh(name: str, dtype: type, compare) -> None:
 @pytest.mark.parametrize("axis", [-1, 0, 1])
 @pytest.mark.parametrize("name", ["softmax", "log_softmax"])
 def test_softmax_family(name: str, axis: int, dtype: type, compare) -> None:
+    # The backward JVPs g - sum(g * s) and g - s * sum(g) contain a mixed-sign sum (D65).
     compare(
         lambda a: getattr(F, name)(a, axis=axis),
         lambda a: getattr(TF, name)(a, dim=axis),
         [u((2, 3, 4))],
         dtype,
+        reduced=(0,),
     )
     compare(
         lambda a: getattr(a, name)(axis),
         lambda a: getattr(torch, name)(a, axis),
         [u((3, 4, 2))],
         dtype,
+        reduced=(0,),
     )
 
 

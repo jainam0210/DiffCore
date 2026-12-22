@@ -161,8 +161,10 @@ def test_nll_loss(reduction: str, use_weight: bool, dtype: type, compare) -> Non
 
 @pytest.mark.parametrize("x_shape", [(4,), (5, 4), (2, 5, 4)])
 def test_linear(x_shape: tuple[int, ...], dtype: type, compare) -> None:
-    compare(F.linear, TF.linear, [u(x_shape), u((3, 4)), u((3,))], dtype)
-    compare(F.linear, TF.linear, [u(x_shape), u((3, 4))], dtype)
+    # The value and every gradient are sums of mixed-sign products (D65).
+    reduced = ("out", 0, 1, 2)
+    compare(F.linear, TF.linear, [u(x_shape), u((3, 4)), u((3,))], dtype, reduced=reduced)
+    compare(F.linear, TF.linear, [u(x_shape), u((3, 4))], dtype, reduced=reduced)
 
 
 @pytest.mark.parametrize("p", [0.0, 0.25, 0.75, 1.0])

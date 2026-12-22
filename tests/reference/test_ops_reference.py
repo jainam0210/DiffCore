@@ -101,6 +101,7 @@ def test_reductions(name: str, axis, keepdims: bool, dtype: type, compare) -> No
         lambda a: getattr(torch, name)(a, dim=dims, keepdim=keepdims),
         [x],
         dtype,
+        reduced=("out",),  # a sum of mixed-sign terms (D65); the gradient is a broadcast
     )
 
 
@@ -138,4 +139,6 @@ def test_transpose_matches_permute(shape, axes, dtype: type, compare) -> None:  
     ids=str,
 )
 def test_matmul(shape_a, shape_b, dtype: type, compare) -> None:  # type: ignore[no-untyped-def]
-    compare(lambda a, b: a @ b, torch.matmul, [u(shape_a, -1, 1), u(shape_b, -1, 1)], dtype)
+    # The value and both gradients are sums of mixed-sign products (D65).
+    a, b = u(shape_a, -1, 1), u(shape_b, -1, 1)
+    compare(lambda x, y: x @ y, torch.matmul, [a, b], dtype, reduced=("out", 0, 1))

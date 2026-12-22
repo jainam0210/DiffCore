@@ -38,7 +38,10 @@ def torch_dtype(dtype: type) -> "torch.dtype":
 # ------------------------------------------------------------------ Linear
 @pytest.mark.parametrize("bias", [True, False])
 @pytest.mark.parametrize("x_shape", [(4,), (3, 4), (2, 3, 4)])
-def test_linear_matches_torch(x_shape: tuple[int, ...], bias: bool, dtype: type) -> None:
+def test_linear_matches_torch(
+    x_shape: tuple[int, ...], bias: bool, dtype: type, reduction_tol
+) -> None:
+    # The output and every gradient are sums of mixed-sign products (D65 in float32).
     lin = as_dtype(nn.Linear(4, 5, bias=bias), dtype)
     t_lin = torch.nn.Linear(4, 5, bias=bias).to(torch_dtype(dtype))
     torch_copy(lin, t_lin)
@@ -46,14 +49,15 @@ def test_linear_matches_torch(x_shape: tuple[int, ...], bias: bool, dtype: type)
     x = dc.tensor(x_np, requires_grad=True)
     tx = torch.tensor(x_np, requires_grad=True)
     out, t_out = lin(x), t_lin(tx)
-    assert_close(out, t_out, **TOL[dtype])
+    assert_close(out, t_out, **reduction_tol(t_out, TOL[dtype]))
     up = RNG.standard_normal(out.shape).astype(dtype)
     out.backward(up)
     t_out.backward(torch.from_numpy(up))
-    assert_close(x.grad, tx.grad, **TOL[dtype])
-    assert_close(lin.weight.grad, t_lin.weight.grad, **TOL[dtype])
+    assert_close(x.grad, tx.grad, **reduction_tol(tx.grad, TOL[dtype]))
+    w_grad = t_lin.weight.grad
+    assert_close(lin.weight.grad, w_grad, **reduction_tol(w_grad, TOL[dtype]))
     if bias:
-        assert_close(lin.bias.grad, t_lin.bias.grad, **TOL[dtype])
+        assert_close(lin.bias.grad, t_lin.bias.grad, **reduction_tol(t_lin.bias.grad, TOL[dtype]))
 
 
 def test_linear_default_init_distribution_matches_torch() -> None:
@@ -109,18 +113,20 @@ def test_state_dict_and_parameter_names_match_torch() -> None:
     assert net.load_state_dict(net.state_dict()) == tuple(t_net.load_state_dict(t_net.state_dict()))
 
 
-def test_mlp_forward_backward_matches_torch(dtype: type) -> None:
+def test_mlp_forward_backward_matches_torch(dtype: type, reduction_tol) -> None:
+    # Linear layers: the output and every gradient are sums of mixed-sign terms (D65 in float32).
     model, t_model = build_mlps(dtype)
     x_np = RNG.standard_normal((5, 6)).astype(dtype)
     out = model(dc.tensor(x_np))
     t_out = t_model(torch.from_numpy(x_np))
-    assert_close(out, t_out, **TOL[dtype])
+    assert_close(out, t_out, **reduction_tol(t_out, TOL[dtype]))
     up = RNG.standard_normal(out.shape).astype(dtype)
     out.backward(up)
     t_out.backward(torch.from_numpy(up))
     t_params = dict(t_model.named_parameters())
     for name, p in model.named_parameters():
-        assert_close(p.grad, t_params[name].grad, **TOL[dtype])
+        t_grad = t_params[name].grad
+        assert_close(p.grad, t_grad, **reduction_tol(t_grad, TOL[dtype]))
 
 
 def test_one_full_training_step_matches_torch(dtype: type) -> None:
@@ -167,7 +173,9 @@ def test_activation_module_matches_torch(name: str, dtype: type, compare) -> Non
     make, t_make = ACTIVATIONS[name]
     # Inputs away from 0, the kink of relu/leaky_relu.
     x = RNG.uniform(0.1, 2.0, (3, 4)) * RNG.choice([-1.0, 1.0], (3, 4))
-    compare(make(), t_make(), [x], dtype)
+    # softmax and log_softmax backward JVPs contain a mixed-sign sum (D65).
+    reduced = (0,) if "softmax" in name else ()
+    compare(make(), t_make(), [x], dtype, reduced=reduced)
 
 
 # ------------------------------------------------------------------ Flatten and Dropout
@@ -193,8 +201,9 @@ def test_dropout_module_deterministic_training_cases_match_torch(
     compare(nn.Dropout(p).train(), torch.nn.Dropout(p).train(), [x], dtype)
 
 
-def test_flatten_linear_dropout_pipeline_eval_matches_torch(dtype: type) -> None:
-    """Flatten -> Linear -> Dropout (eval) with copied weights: values and every gradient."""
+def test_flatten_linear_dropout_pipeline_eval_matches_torch(dtype: type, reduction_tol) -> None:
+    """Flatten -> Linear -> Dropout (eval) with copied weights: values and every gradient, all
+    sums of mixed-sign terms (D65 in float32)."""
     model = as_dtype(nn.Sequential(nn.Flatten(), nn.Linear(12, 3), nn.Dropout(0.5)), dtype).eval()
     t_model = torch.nn.Sequential(
         torch.nn.Flatten(), torch.nn.Linear(12, 3), torch.nn.Dropout(0.5)
@@ -204,14 +213,15 @@ def test_flatten_linear_dropout_pipeline_eval_matches_torch(dtype: type) -> None
     x_np = RNG.standard_normal((2, 3, 4)).astype(dtype)
     x, tx = dc.tensor(x_np, requires_grad=True), torch.tensor(x_np, requires_grad=True)
     out, t_out = model(x), t_model(tx)
-    assert_close(out, t_out.detach(), **TOL[dtype])
+    assert_close(out, t_out.detach(), **reduction_tol(t_out, TOL[dtype]))
     upstream = RNG.standard_normal(out.shape).astype(dtype)
     out.backward(upstream)
     t_out.backward(torch.from_numpy(upstream))
-    assert_close(x.grad, tx.grad, **TOL[dtype])
+    assert_close(x.grad, tx.grad, **reduction_tol(tx.grad, TOL[dtype]))
     t_params = dict(t_model.named_parameters())
     for name, param in model.named_parameters():
-        assert_close(param.grad, t_params[name].grad, **TOL[dtype])
+        t_grad = t_params[name].grad
+        assert_close(param.grad, t_grad, **reduction_tol(t_grad, TOL[dtype]))
 
 
 # ------------------------------------------------------------------ loss modules

@@ -2,7 +2,9 @@
 
 Both layers are composed from several differentiable ops (mean, two-pass var, sub, add, sqrt, div,
 mul), so float64 uses D27's fused multi-step tolerance FLOAT64_FUSED_TOL; float32 uses
-FLOAT32_TOL."""
+FLOAT32_TOL. Every value compared derives from a batch or feature mean of mixed-sign terms, and the
+parameter gradients are sums over the batch, so in float32 every comparison goes through D65's
+``reduction_tol``."""
 
 import numpy as np
 import pytest
@@ -47,29 +49,30 @@ def torch_dtype(dtype: type) -> "torch.dtype":
     return torch.float64 if dtype is np.float64 else torch.float32
 
 
-def step(module, t_module, x_np, tol) -> None:
+def step(module, t_module, x_np, tol, reduction_tol) -> None:
     """One forward and backward with identical input and upstream gradient; compare output,
     input gradient and parameter gradients, then clear the gradients."""
     x = dc.tensor(x_np, requires_grad=True)
     tx = torch.tensor(x_np, requires_grad=True)
     out, t_out = module(x), t_module(tx)
-    assert_close(out, t_out, **tol)
+    assert_close(out, t_out, **reduction_tol(t_out, tol))
     up = RNG.standard_normal(out.shape).astype(x_np.dtype)
     out.backward(up)
     t_out.backward(torch.from_numpy(up))
-    assert_close(x.grad, tx.grad, **tol)
+    assert_close(x.grad, tx.grad, **reduction_tol(tx.grad, tol))
     for name, p in module.named_parameters():
-        assert_close(p.grad, dict(t_module.named_parameters())[name].grad, **tol)
+        t_grad = dict(t_module.named_parameters())[name].grad
+        assert_close(p.grad, t_grad, **reduction_tol(t_grad, tol))
     module.zero_grad()
     t_module.zero_grad()
 
 
-def assert_buffers_match(module, t_module, tol) -> None:
+def assert_buffers_match(module, t_module, tol, reduction_tol) -> None:
     t_buffers = dict(t_module.named_buffers())
     assert sorted(dict(module.named_buffers())) == sorted(t_buffers)
     for name, b in module.named_buffers():
         if b.dtype.kind == "f":
-            assert_close(b, t_buffers[name], **tol)
+            assert_close(b, t_buffers[name], **reduction_tol(t_buffers[name], tol))
         else:
             assert b.dtype == np.int64 and int(b) == int(t_buffers[name])
 
@@ -79,7 +82,9 @@ def assert_buffers_match(module, t_module, tol) -> None:
 @pytest.mark.parametrize(
     ("affine", "track"), [(True, True), (False, True), (True, False), (False, False)]
 )
-def test_batchnorm1d_five_training_steps_then_eval(dtype, momentum, affine, track) -> None:
+def test_batchnorm1d_five_training_steps_then_eval(
+    dtype, momentum, affine, track, reduction_tol
+) -> None:
     """Five training steps (outputs, all gradients, running stats and num_batches_tracked after
     each), then eval mode, which uses the running stats (or batch stats without them)."""
     bn = to_dtype(
@@ -93,16 +98,16 @@ def test_batchnorm1d_five_training_steps_then_eval(dtype, momentum, affine, trac
         x = (RNG.standard_normal((6, 4)) * RNG.uniform(0.5, 3.0, 4) + RNG.normal(0, 2, 4)).astype(
             dtype
         )
-        step(bn, t_bn, x, tol)
-        assert_buffers_match(bn, t_bn, tol)
+        step(bn, t_bn, x, tol, reduction_tol)
+        assert_buffers_match(bn, t_bn, tol, reduction_tol)
     bn.eval()
     t_bn.eval()
     for batch in (6, 1):  # eval accepts a single sample
         x = RNG.standard_normal((batch, 4)).astype(dtype)
         if batch == 1 and not track:
             continue  # without running stats eval uses batch stats, which need N > 1
-        step(bn, t_bn, x, tol)
-        assert_buffers_match(bn, t_bn, tol)  # eval never updates the stats
+        step(bn, t_bn, x, tol, reduction_tol)
+        assert_buffers_match(bn, t_bn, tol, reduction_tol)  # eval never updates the stats
 
 
 def test_batchnorm1d_state_dict_keys_match_torch() -> None:
@@ -130,7 +135,7 @@ def test_batchnorm1d_loads_a_torch_state_dict() -> None:
 
 
 @pytest.mark.parametrize("training", [True, False])
-def test_functional_batch_norm_matches_torch(compare, dtype, training) -> None:
+def test_functional_batch_norm_matches_torch(compare, dtype, training, reduction_tol) -> None:
     rm, rv = RNG.standard_normal(3), RNG.uniform(0.5, 2.0, 3)
     rm_t, rv_t = torch.tensor(rm.astype(dtype)), torch.tensor(rv.astype(dtype))
     rm_d, rv_d = rm.astype(dtype), rv.astype(dtype)
@@ -140,9 +145,11 @@ def test_functional_batch_norm_matches_torch(compare, dtype, training) -> None:
         [RNG.standard_normal((5, 3)) * 2, RNG.uniform(0.5, 1.5, 3), RNG.standard_normal(3)],
         dtype,
         tol=TOL[dtype],
+        reduced=("out", 0, 1, 2),
     )
-    assert_close(rm_d, rm_t, **TOL[dtype])  # updated in place in training, untouched in eval
-    assert_close(rv_d, rv_t, **TOL[dtype])
+    # updated in place in training, untouched in eval
+    assert_close(rm_d, rm_t, **reduction_tol(rm_t, TOL[dtype]))
+    assert_close(rv_d, rv_t, **reduction_tol(rv_t, TOL[dtype]))
 
 
 # ------------------------------------------------------------------ LayerNorm
@@ -152,15 +159,15 @@ def test_functional_batch_norm_matches_torch(compare, dtype, training) -> None:
     ids=str,
 )
 @pytest.mark.parametrize("affine", [True, False])
-def test_layernorm_matches_torch(dtype, x_shape, normalized_shape, affine) -> None:
+def test_layernorm_matches_torch(dtype, x_shape, normalized_shape, affine, reduction_tol) -> None:
     ln = to_dtype(nn.LayerNorm(normalized_shape, elementwise_affine=affine), dtype)
     t_ln = torch.nn.LayerNorm(normalized_shape, elementwise_affine=affine).to(torch_dtype(dtype))
     randomise_affine(ln, t_ln, dtype)
     x = (RNG.standard_normal(x_shape) * 3 + 1).astype(dtype)
-    step(ln, t_ln, x, TOL[dtype])
+    step(ln, t_ln, x, TOL[dtype], reduction_tol)
     ln.eval()
     t_ln.eval()
-    step(ln, t_ln, x, TOL[dtype])  # eval is identical: no running stats
+    step(ln, t_ln, x, TOL[dtype], reduction_tol)  # eval is identical: no running stats
 
 
 def test_functional_layer_norm_matches_torch(compare, dtype) -> None:
@@ -174,4 +181,5 @@ def test_functional_layer_norm_matches_torch(compare, dtype) -> None:
         ],
         dtype,
         tol=TOL[dtype],
+        reduced=("out", 0, 1, 2),
     )

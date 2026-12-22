@@ -14,5 +14,6 @@ pytestmark = pytest.mark.reference
 def test_dot(n: int, dtype: type, compare) -> None:
     rng = np.random.default_rng(n)
     a, b = rng.uniform(-2, 2, n), rng.uniform(-2, 2, n)
-    compare(dc.dot, torch.dot, [a, b], dtype)
-    compare(lambda x, y: x.dot(y), lambda x, y: x.dot(y), [a, b], dtype)
+    # The value is a sum of n mixed-sign products (D65); the gradients are elementwise.
+    compare(dc.dot, torch.dot, [a, b], dtype, reduced=("out",))
+    compare(lambda x, y: x.dot(y), lambda x, y: x.dot(y), [a, b], dtype, reduced=("out",))

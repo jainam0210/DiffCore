@@ -43,8 +43,9 @@ def test_two_layer_mlp_mse_forward_backward(dtype: type, compare) -> None:
         h = torch.relu(torch.from_numpy(x) @ w1_.T + b1_)
         return torch.nn.functional.mse_loss(h @ w2_.T + b2_, torch.from_numpy(y))
 
-    # Passes at the strict single-op tolerances; D27's looser fused tolerance is not needed.
-    compare(dc_mlp, torch_mlp, [w1, b1, w2, b2], dtype)
+    # Passes at the strict single-op tolerances; D27's looser fused tolerance is not needed. Every
+    # parameter gradient is a sum over the batch of mixed-sign terms (D65 in float32).
+    compare(dc_mlp, torch_mlp, [w1, b1, w2, b2], dtype, reduced=(0, 1, 2, 3))
 
 
 def test_gradient_accumulation_matches_torch() -> None:

@@ -575,10 +575,21 @@ loading is by name, so this is documented, not changed.
 scalar operands are not drawn; output is deterministic; without `dot`, `render` writes a `.dot` file
 next to the target and raises an error naming the install command.
 
-**D65. Two float32 tolerances looser than D27 (2026-12-20).** Each is explained in its test: the
-MNIST-shape conv test (`tests/reference/test_ops_conv_reference.py`) scales atol to the gradient's
-largest entry (each weight/bias gradient sums 3,136 products); the 12-layer CNN test
-(`tests/reference/test_cnn_reference.py`) uses `rtol=1e-4, atol=1e-5`.
+**D65. float32 tolerance for sums; one looser float32 test (2026-12-20, generalised 2026-12-22).**
+A float32 value that is a sum of mixed-sign terms changes by up to a few ulps of `sum(|terms|)`
+when the summation order changes (NumPy vs torch, AVX2 vs AVX-512, one BLAS kernel vs another).
+When the terms cancel, that can exceed D27's per-entry allowance `1e-6 + 1e-5*|expected|`, even
+though both frameworks are within a fraction of an ulp of `sum(|terms|)` of the exact value. CI
+hit this in a conv2d bias gradient. So every float32 reference comparison of such a value uses
+`atol = max(1e-6, 1e-5 * max|expected|)` (finite entries) with `rtol = 1e-5`. That is one helper,
+`reduction_tol` in `tests/reference/conftest.py`, reached through `compare(..., reduced=...)` or the
+`reduction_tol` fixture. It covers the values and gradients of conv2d, linear and matmul; dot, sum
+and mean values; var and std gradients; avg_pool2d and overlapping max_pool2d input gradients;
+softmax and log_softmax input gradients; and every batch_norm and layer_norm value, gradient and
+running statistic. float64 keeps D27 exactly. Elementwise ops keep `FLOAT32_TOL`, though their
+broadcast gradients are sums (of at most 24 terms in the reference tests). The 12-layer CNN test
+(`tests/reference/test_cnn_reference.py`) keeps its own `rtol=1e-4, atol=1e-5`, explained in that
+test: gradients whose exact value is 0 have no scale to be relative to.
 
 **D66. Conv2d dilation and groups (2026-12-20, refines D16).** `nn.Conv2d` keeps `dilation=1` and
 `groups=1` parameters and raises `ValueError` for any other value; `F.conv2d` has no such parameters
