@@ -372,7 +372,7 @@ everything that used its output. A reversed topological order guarantees that.
 3. [`tests/unit/test_autograd.py`](../tests/unit/test_autograd.py): `test_shared_node_backward_runs_once`, `test_depth_100000_chain`.
 
 **Worked example.** The engine in about 20 lines. The real `backward` adds an iterative traversal (Python's recursion limit would stop this version at a depth of
-about a thousand), shape and dtype checks, accumulation into `.grad`, and freeing.
+about a thousand), shape and dtype checks, a check that no saved tensor was overwritten since the forward pass (D81), accumulation into `.grad`, and freeing.
 
 ```python
 import numpy as np
@@ -467,6 +467,8 @@ else:
 
 - Thinking the engine computes Jacobians. Each rule returns a vector-Jacobian product, and no Jacobian is ever built.
 - Adding `retain_graph=True` to silence the second-backward error. The usual cause is a graph that was accidentally reused, such as a loss computed once outside the loop.
+- Changing weights between a forward pass and its `backward`, by `optimizer.step()` or `load_state_dict`. The saved values would no longer match, so `backward` raises and asks for a
+  new forward pass (D81).
 
 ## Stage 6: Broadcasting
 
@@ -1078,7 +1080,8 @@ assert first_run == second_run
 
 **Common mistakes**
 
-- Averaging batch losses equally when the last batch is smaller. Weight each by its size, as `fit` does.
+- Averaging batch losses equally when the last batch is smaller. Weight each by its size, as `fit` does. With class weights, the right weight of a batch is the sum of its targets' weights
+  (stage 14).
 - Forgetting `model.train()` after an evaluation. Dropout stays off and BatchNorm1d keeps using running statistics.
 - Choosing hyperparameters on the test split. `load_mnist("val")` exists for that (D33).
 
@@ -1160,13 +1163,18 @@ computed correctly.
 
 **Read, in order**
 
-1. [`src/diffcore/training.py`](../src/diffcore/training.py): `evaluate`. Find the three parts: `model.eval()`, `no_grad`, and the sample-weighted mean.
+1. [`src/diffcore/training.py`](../src/diffcore/training.py): `evaluate`, `_batch_loss`. Find the four parts: `model.eval()`, `no_grad`, the summed numerators and denominators
+   of the batch losses, and the `finally` that gives every module its own mode back (D94).
 2. [`src/diffcore/metrics.py`](../src/diffcore/metrics.py): `accuracy`, `confusion_matrix`.
 3. [`src/diffcore/functional.py`](../src/diffcore/functional.py): `dropout`, `batch_norm`. These are the two functions whose result depends on the mode.
 4. [`tests/unit/test_training.py`](../tests/unit/test_training.py): `test_evaluate_loss_is_sample_weighted_mean`.
 
 **Worked example.** Three predictions $(0, 0, 3)$ with targets 0 and batch size 2. The batch losses are 0 (two samples) and 9 (one sample). The correct mean is
 $(2 \cdot 0 + 1 \cdot 9) / 3 = 3$. An equal average of the two batches gives 4.5.
+
+In general `evaluate` returns $\sum_b L_b d_b / \sum_b d_b$, where $L_b$ is the loss of batch $b$ and $d_b$ the denominator that its mean used (D93). For most losses $d_b$ is the number of samples,
+so the result is the sample-weighted mean, as here. For cross-entropy and NLL with class weights, `'mean'` divides by the summed weights of the targets, so $d_b = \sum_n w_{t_n}$. Either way the result is
+the loss of the whole dataset, whatever the batch size. A loss function of your own is weighted by sample count, which is right only if it averages over samples.
 
 This is a real story. In the mutation audit, breaking `evaluate` in exactly this way **survived** the whole test suite, because no test of `evaluate` told the two averages apart. The test in the reading list
 was added afterwards. See [MUTATION_AUDIT.md](MUTATION_AUDIT.md).
@@ -1185,6 +1193,12 @@ print("evaluate:       ", training.evaluate(identity, loader, nn.MSELoss())["los
 batch_losses = [nn.MSELoss()(identity(a), b).item() for a, b in loader]
 print("equal weighting:", np.mean(batch_losses))
 
+logits, targets = np.array([[0.0, 0.0], [2.0, 0.0]]), np.array([0, 1])
+weighted = nn.CrossEntropyLoss(weight=np.array([1.0, 9.0]))
+for size in (1, 2):  # the batch size does not matter
+    loader = DataLoader(TensorDataset(logits, targets), batch_size=size)
+    print(f"class weights, batch size {size}:", round(training.evaluate(identity, loader, weighted)["loss"], 6))
+
 scores = np.array([[2.0, 1.0], [0.0, 1.0], [3.0, 0.0], [0.0, 5.0]])
 labels = np.array([0, 1, 1, 1])
 print("accuracy:", dc.metrics.accuracy(scores, labels))
@@ -1194,6 +1208,8 @@ print("confusion[true, predicted]:", dc.metrics.confusion_matrix(scores, labels)
 ```text
 evaluate:        3.0
 equal weighting: 4.5
+class weights, batch size 1: 1.98355
+class weights, batch size 2: 1.98355
 accuracy: 0.75
 confusion[true, predicted]: [[1, 0], [1, 2]]
 ```
@@ -1246,10 +1262,12 @@ assert norm(first).data[0, 0] == norm(second).data[0, 0]
 
 **Read, in order**
 
-1. [`benchmarks/_bench.py`](../benchmarks/_bench.py): `time_call`, `summarize`, `thread_env`, `environment`.
+1. [`benchmarks/_bench.py`](../benchmarks/_bench.py): `time_call`, `summarize`, `thread_env`, `environment`. Then `monitored_window` and `monitor_rss`: memory is sampled
+   from **another process**, about every millisecond and only while training runs, so that the sampler neither slows the training nor misses memory that exists only inside a step (D102).
 2. [`benchmarks/autograd_overhead.py`](../benchmarks/autograd_overhead.py): `chain`, `measure`.
-3. [`benchmarks/mnist_compare.py`](../benchmarks/mnist_compare.py): `batch_order`, `worker`. DiffCore and torch get the same initial weights and the same batch order.
-4. D30 and D61 in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the rules.
+3. [`benchmarks/mnist_compare.py`](../benchmarks/mnist_compare.py): `batch_order`, `worker`, `check_identical`. DiffCore and torch get the same initial weights and the same batch order,
+   and the run fails if they do not. Time and memory are measured in separate runs.
+4. D30, D61 and D100-D105 in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the rules.
 
 **Worked example.** Timings differ between machines, but the **amount of work** does not. A chain of $d$ multiplications by a constant on 100 float32 values records $d$ nodes. Each one saves a
 reference to its 400-byte input, and backward releases them all. That is the overhead to look for in the timings: a fixed Python cost per node, which dominates for small arrays, and memory
@@ -1320,6 +1338,8 @@ assert round(statistics.median(samples), 2) == 1.1
 
 - Timing the first call. It includes imports, cache misses and allocation. Warm up first.
 - Setting `OMP_NUM_THREADS` after NumPy is imported. BLAS reads it when it loads, which is why the harness re-executes itself.
+- Assuming that more threads are faster. On a 22-CPU laptop the default of 22 threads was the slowest setting for this MLP and CNN
+  ([LIMITATIONS.md](LIMITATIONS.md), D105).
 - Quoting a number without its raw file and environment. In this project that is a rule violation, not a style issue.
 
 ## Debugging walkthroughs

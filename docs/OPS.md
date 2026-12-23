@@ -14,8 +14,8 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 **Operands and saved arrays (all ops).** `Function.apply` raises `TypeError` for typed scalars, arrays and
 results outside float32, float64, int32, int64 and bool, except that float16 becomes float32 with a warning
 (D39, D86). When a graph is recorded, raw ndarray operands (including `where` masks) are copied, and the node
-keeps the version of every tensor whose memory it saved. If one was written to since (an optimizer step, or
-any assignment to `.data`), `backward` raises `RuntimeError` naming the op and the tensor, before any gradient
+keeps the version of every tensor whose memory it saved. If one was written to since (an optimizer step,
+`load_state_dict`, an `nn.init` function, or any assignment to `.data`), `backward` raises `RuntimeError` naming the op and the tensor, before any gradient
 changes (D81-D83). Writes made directly into an ndarray, such as `t.data[0] = 1` or a change to the source
 of `from_numpy`, cannot be seen. Tests: U `test_versioning.py`, `test_dtypes.py`.
 
@@ -30,7 +30,7 @@ of `from_numpy`, cannot be seen. Tests: U `test_versioning.py`, `test_dtypes.py`
 | `broadcast_to` / `expand` | `np.broadcast_to` | `unbroadcast` (D10) | the result's data is a **read-only view** (torch's `expand` is a view too). `-1` entries are not accepted. Incompatible shapes raise | G (7 broadcasting cases), R, U |
 | `cat` / `concatenate` | `np.concatenate` | `np.split` at the input offsets | an empty list or 0-d inputs raise `ValueError`. The same tensor may appear twice. The offsets go through `save_for_backward`, so they are freed after backward | G, R, U |
 | `stack` | `np.stack` | `moveaxis` and unpack | the shapes must be equal (`ValueError`) | G, R, U |
-| `split(x, size or sections, axis)` | one getitem slice node per chunk | zeros + slice assignment | int size: the last chunk may be smaller. A list must sum to the axis length (`ValueError`) | G, R, U |
+| `split(x, size or sections, axis)` | one getitem slice node per chunk | zeros + slice assignment | int size: the last chunk may be smaller. A list must sum to the axis length (`ValueError`). Backward through n chunks costs O(n * size of x), see `docs/LIMITATIONS.md` (D106) | G, R, U |
 | `x[index]` | NumPy indexing. Int or bool Tensors in the index are unwrapped | basic index: zeros plus assignment. Advanced index (int arrays, lists, bool masks): `np.add.at`, so **repeated indices accumulate** | basic indexing returns a view of `x.data`, except when integers select a single element: on a vector `x[:1]` is a view but `x[0]` is a 0-d copy. A float index raises `IndexError`. Index arrays, masks and lists are **copied** when a graph is recorded, so changing them afterwards does not redirect the gradient (D82). The copy is saved with `save_for_backward`, so it is freed after backward | G `test_ops_index.py` (20 index kinds), R `test_ops_index_reference.py`, U |
 
 ### Reductions (`src/diffcore/ops/reduce.py`)

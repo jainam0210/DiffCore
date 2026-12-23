@@ -799,7 +799,9 @@ multiplies in the softmax Jacobian, which goes to 0 exactly when the model is co
 near $\ln 10 \approx 2.303$. A much larger first loss usually means the logits are too big or the labels are wrong.
 
 In DiffCore the per-sample loss is one fused node, and the $1/N$ comes from the `Mean` node after it, which sends $g = 1/N$ to
-every sample. With class weights, `'mean'` divides by $\sum_n w_{t_n}$ instead of $N$ (torch). Probability targets of shape $(N, C)$
+every sample. With class weights, `'mean'` divides by $\sum_n w_{t_n}$ instead of $N$ (torch).
+`fit` and `evaluate` therefore add up numerators and denominators over the batches, which gives the loss of the full dataset for any batch
+size (D93). Probability targets of shape $(N, C)$
 take a second route, through the `LogSoftmax` op.
 
 **Worked example.** $N = 2$. Row 1 has the logits of section 11 and target 2: $s - \mathrm{onehot} = (0.125, 0.25, -0.375)$. Row 2 has
@@ -868,6 +870,8 @@ $(1 - y) x + w \cdot \mathrm{softplus}(-x)$ and the gradient $w \sigma(x) - p y$
 
 **Why not a sigmoid followed by BCE on probabilities?** For $x = -10^4$ the sigmoid is exactly 0 in floating point and its logarithm is
 $-\infty$. `binary_cross_entropy` has to clamp each log term at $-100$, as torch does. The fused form returns the true loss, $10^4$.
+On probabilities the formula also makes sense only for $y \in [0, 1]$: outside, the loss can be negative. `binary_cross_entropy` raises
+`ValueError` for such targets and for nan, as torch does (D95).
 
 **Worked example.** $x = \ln 3$, so $\sigma = 0.75$. For $y = 1$: $L = -\ln 0.75 \approx 0.2877$ and gradient $-0.25$. For $y = 0$:
 $L = -\ln 0.25 \approx 1.3863$ and gradient $0.75$.
@@ -1454,7 +1458,8 @@ float32 it would be far above, and correct rules would fail. `gradcheck` therefo
 covered by the torch comparison tests instead.
 
 **What `gradcheck` does.** It builds the full Jacobian twice: row by row with one-hot backward passes (section 3) and column by column with central
-differences. Then it compares every entry and reports the worst one, so a failure names the exact input and output element. That is affordable only for tiny
+differences. Then it compares every entry and reports the worst one, so a failure names the exact input and output element. It perturbs copies, so your
+tensors and their `.grad` are never touched, and the function must use its arguments rather than a tensor from its closure (D97). That is affordable only for tiny
 test inputs.
 
 **What it cannot tell you.**
