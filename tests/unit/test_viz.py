@@ -288,6 +288,8 @@ def test_names_mapping_first_name_wins_and_is_validated() -> None:
         (lambda x: dc.maximum(x, 0.0), "Maximum (0)"),
         (lambda x: dc.where(x > 0, x, 0.0), "Where (false: 0)"),
         (lambda x: dc.where(x > 0, 0.0, x), "Where (true: 0)"),
+        (lambda x: dc.where(True, x, x), "Where (cond: True)"),
+        (lambda x: dc.where(False, 1.0, x), "Where (cond: False, true: 1)"),
         (lambda x: x * x, "Mul"),
         (lambda x: x * dc.tensor(2.0), "Mul"),  # a 0-d tensor is a node, not a scalar operand
         (lambda x: dc.exp(x), "Exp"),

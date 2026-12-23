@@ -245,6 +245,11 @@ def test_broadcast_to_data_is_read_only_view() -> None:
     assert not out.data.flags.writeable
 
 
+def test_split_and_getitem_accept_an_ndarray() -> None:
+    chunks = dc.split(np.arange(4.0), 2)
+    assert [c.data.tolist() for c in chunks] == [[0.0, 1.0], [2.0, 3.0]]
+
+
 def test_split_chunks_are_independent_nodes() -> None:
     x = leaf(np.arange(5.0))
     a, b, c = x.split(2)
@@ -254,6 +259,34 @@ def test_split_chunks_are_independent_nodes() -> None:
 
 
 # ----------------------------------------------------------------------- graph freeing (D9.7)
+def test_freed_nodes_keep_no_arrays() -> None:
+    """REVIEW R26: backward releases every array, so none may live in a plain node attribute."""
+    from diffcore.functional import avg_pool2d, conv2d, leaky_relu, max_pool2d
+    from diffcore.ops import activation, conv, elementwise, index, linalg, reduce, shape
+
+    x = leaf([[1.0, 2.0], [3.0, 5.0]])
+    im = leaf(np.arange(16.0).reshape(1, 1, 4, 4))
+    lo, hi = dc.tensor(np.zeros((2, 2))), dc.tensor(np.full((2, 2), 4.0))
+    outs = [
+        *(x + 1, x - x, x * x, x / x, -x, x**2, x.exp(), x.log(), x.sqrt(), x.abs()),
+        *(x.clip(0.0, 4.0), dc.clip(x, lo, hi), dc.maximum(x, lo), dc.minimum(x, lo)),
+        *(dc.where(x > 1, x, 0.0), x[np.array([0, 1])], x @ x, dc.dot(x[0], x[1])),
+        *(x.sum(), x.mean(), x.max(), x.min(), x.var(), x.std(), x.logsumexp()),
+        *(x.relu(), leaky_relu(x), x.sigmoid(), x.tanh(), x.softmax(), x.log_softmax()),
+        *(x.reshape(4), x.T, x.expand(3, 2, 2), dc.cat([x, x]), dc.stack([x, x]), x.clone()),
+        *(conv2d(im, leaf(np.ones((1, 1, 2, 2)))), max_pool2d(im, 2), avg_pool2d(im, 2)),
+    ]
+    covered = {out._ctx.name for out in outs}
+    for module in (elementwise, index, linalg, reduce, activation, shape, conv):
+        ops = {n for n, c in vars(module).items() if isinstance(c, type) and "forward" in vars(c)}
+        assert ops - {"Function"} <= covered, module.__name__
+    for out in outs:
+        out.backward(np.ones(out.shape), retain_graph=False)
+        node = out._ctx
+        held = [k for k, v in vars(node).items() if isinstance(v, np.ndarray)]
+        assert node.freed and node._saved == () and not held, (node.name, held)
+
+
 @pytest.mark.parametrize(
     "fn",
     [

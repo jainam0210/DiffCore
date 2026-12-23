@@ -83,12 +83,13 @@ class Cat(Function):
         if any(a.ndim == 0 for a in arrays):
             raise ValueError("cat: zero-dimensional tensors cannot be concatenated")
         ctx.axis = normalize_axis_index(axis, arrays[0].ndim)
-        ctx.offsets = np.cumsum([a.shape[ctx.axis] for a in arrays])[:-1]
+        ctx.save_for_backward(np.cumsum([a.shape[ctx.axis] for a in arrays])[:-1])
         return np.concatenate(arrays, axis=ctx.axis)
 
     @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> Grads:
-        return tuple(np.split(g, ctx.offsets, axis=ctx.axis))
+        (offsets,) = ctx.saved_tensors
+        return tuple(np.split(g, offsets, axis=ctx.axis))
 
 
 class Stack(Function):

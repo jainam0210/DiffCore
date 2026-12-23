@@ -32,6 +32,8 @@ that says so (D70).
 | Activations | `sigmoid tanh softmax log_softmax` | Built |
 | Persistence | `save(state_dict, path, *, kind='module')`, `load(path)` | Built |
 
+`Tensor.data` is a property: assigning to it bumps the tensor's version, which `backward` checks (D81).
+
 ## `diffcore.autograd`
 
 `Context` (`save_for_backward`, `saved_tensors`, `needs_input_grad`, `freed`, `free`),

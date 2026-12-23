@@ -27,7 +27,7 @@ class ReLU(Function):
     @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> tuple[np.ndarray | None, ...]:
         (out,) = ctx.saved_tensors
-        # torch threshold_backward: zero where the output is <= 0, pass g elsewhere
+        # torch threshold_backward: zero where the output is <= 0, pass g elsewhere (also at nan)
         return (np.where(out <= 0, np.zeros((), g.dtype), g),)
 
 
@@ -120,7 +120,8 @@ class LogSoftmax(Function):
 
 def relu(x: Operand) -> Tensor:
     """``max(x, 0)`` elementwise (torch ``relu``). Convention ``relu'(0) = 0`` (D12); the
-    gradient is ``g`` where ``x > 0`` and exactly 0 elsewhere."""
+    gradient is ``g`` where ``x > 0``, exactly 0 where ``x <= 0``, and ``g`` where ``x`` is nan
+    (torch, D40)."""
     return ReLU.apply(x)
 
 

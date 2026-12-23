@@ -101,6 +101,7 @@ API = walk_api()
 EXPECTED: dict[str, str] = {
     "diffcore.Tensor": "(data, dtype=None, requires_grad=False, *, name=None)",
     "diffcore.Tensor.__init__": "(self, data, dtype=None, requires_grad=False, *, name=None)",
+    "diffcore.Tensor.data": "property",
     "diffcore.Tensor.requires_grad": "property",
     "diffcore.Tensor.shape": "property",
     "diffcore.Tensor.ndim": "property",

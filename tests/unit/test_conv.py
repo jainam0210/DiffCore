@@ -341,3 +341,30 @@ def test_small_cnn_trains_one_step() -> None:
     assert all(p.grad is not None for p in model.parameters())
     opt.step()
     assert F.cross_entropy(model(x), y).item() < first.item()
+
+
+def test_backward_holds_one_expanded_matrix_at_a_time() -> None:
+    """REVIEW R24: the input gradient's kh*kw-fold temporary dies before the weight gradient
+    expands the windows, so the peak stays near one such matrix instead of two."""
+    import tracemalloc
+
+    rng = np.random.default_rng(0)
+    x_np = rng.standard_normal((4, 8, 64, 64)).astype(np.float32)
+    w_np = rng.standard_normal((8, 8, 5, 5)).astype(np.float32)
+    expanded = x_np.nbytes * 25
+
+    def run(gx: bool, gw: bool) -> tuple[np.ndarray | None, np.ndarray | None, int]:
+        x, w = dc.tensor(x_np, requires_grad=gx), dc.tensor(w_np, requires_grad=gw)
+        out = dc.functional.conv2d(x, w, padding=2)
+        g = np.ones(out.shape, np.float32)
+        tracemalloc.start()
+        try:
+            out.backward(g)
+            return x.grad, w.grad, tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    x_both, w_both, peak = run(True, True)
+    assert peak < 1.5 * expanded, f"peak {peak} bytes, one expanded matrix is {expanded}"
+    np.testing.assert_array_equal(x_both, run(True, False)[0])
+    np.testing.assert_array_equal(w_both, run(False, True)[1])

@@ -37,12 +37,6 @@ __all__ = [
 Grads = tuple[np.ndarray | None, ...]
 
 
-def _weak(x: Any) -> Any:
-    """Turn a NumPy scalar computed from a Python operand back into a Python scalar, so it
-    stays weakly typed under NEP 50 and does not upcast float32 gradients."""
-    return x.item() if isinstance(x, np.generic) else x
-
-
 class Add(Function):
     @staticmethod
     def forward(ctx: Context, a: Any, b: Any) -> np.ndarray:
@@ -95,7 +89,8 @@ class Div(Function):
         a, b = ctx.saved_tensors
         na, nb = ctx.needs_input_grad
         ga = unbroadcast(g / b, np.shape(a)) if na else None
-        gb = unbroadcast(-g * a / (b * b), np.shape(b)) if nb else None
+        # torch's order: b * b would overflow or underflow long before the quotient does
+        gb = unbroadcast(-g * ((a / b) / b), np.shape(b)) if nb else None
         return ga, gb
 
 
@@ -130,11 +125,14 @@ class Pow(Function):
         ga = gb = None
         with np.errstate(divide="ignore", invalid="ignore"):
             if na:
-                d = b * np.power(a, _weak(b - 1))
+                d = b * np.power(a, b - 1)  # b - 1 is weakly typed exactly when b is (NEP 50)
                 d = np.where(np.equal(b, 0), np.zeros((), d.dtype), d)
                 ga = unbroadcast(g * d, np.shape(a))
             if nb:
-                d = out * _weak(np.log(a))
+                log_a = np.log(a)
+                if isinstance(a, int | float) and not isinstance(a, np.generic):
+                    log_a = float(log_a)  # keep a Python base weak: no upcast of float32
+                d = out * log_a
                 zero_base = np.logical_and(np.equal(a, 0), np.greater_equal(b, 0))
                 d = np.where(zero_base, np.zeros((), d.dtype), d)
                 gb = unbroadcast(g * d, np.shape(b))

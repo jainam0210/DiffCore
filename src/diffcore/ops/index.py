@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import numpy as np
 
-from diffcore.autograd import Context, Function
+from diffcore.autograd import Context, Function, is_grad_enabled
 from diffcore.tensor import Tensor
 
 __all__ = ["getitem"]
@@ -27,6 +28,14 @@ def _normalize(index: Any) -> Any:
     if isinstance(index, tuple):
         return tuple(_plain(p) for p in index)
     return _plain(index)
+
+
+def _snapshot(part: Any) -> Any:
+    """Copy a mutable index part (ndarray or list), so that writing to it after forward cannot
+    redirect the gradient (D82)."""
+    if isinstance(part, np.ndarray):
+        return part.copy()
+    return copy.deepcopy(part) if isinstance(part, list) else part
 
 
 def _is_basic(index: Any) -> bool:
@@ -60,6 +69,11 @@ class Index(Function):
 def getitem(x: Tensor, index: Any) -> Tensor:
     """``x[index]`` with NumPy basic and advanced indexing (torch indexing). Backward scatters
     the gradient with ``np.add.at`` so repeated indices accumulate (D12). Integer and bool
-    Tensors may appear in the index. Basic indexing returns data that is a view of ``x.data``,
-    as in torch; there are no in-place ops, so the view is never written through."""
-    return Index.apply(x, index=_normalize(index))
+    Tensors may appear in the index. Index arrays, masks and lists are copied when a graph is
+    recorded (D82). Basic indexing returns data that is a view of ``x.data``, as in torch, except
+    when integers select a single element (``x[0]`` on a vector): NumPy then returns a scalar, so
+    the 0-d result is a copy. A view shares the version of ``x`` (D81)."""
+    index = _normalize(index)
+    if isinstance(x, Tensor) and x._requires_grad and is_grad_enabled():
+        index = tuple(map(_snapshot, index)) if isinstance(index, tuple) else _snapshot(index)
+    return Index.apply(x, index=index)
