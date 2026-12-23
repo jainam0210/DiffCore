@@ -1,0 +1,582 @@
+{
+  "benchmark": "mnist_compare",
+  "quick": false,
+  "threads": "default",
+  "argv": [
+    "--model",
+    "cnn",
+    "--runs",
+    "3",
+    "--epochs",
+    "5",
+    "--threads",
+    "default",
+    "--out",
+    "benchmarks/results/20261223T175220Z-final/mnist_compare_cnn"
+  ],
+  "created_utc": "2026-12-23T18:19:47+00:00",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "cpu_count": {
+      "logical": 22,
+      "physical": 16
+    },
+    "memory_gb": 14.49,
+    "os": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "diffcore_path": "/home/jainam-modi/Desktop/Projects/DiffCore/src/diffcore",
+    "torch": "2.16.0+cpu",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    },
+    "threads": {
+      "env": {
+        "OMP_NUM_THREADS": null,
+        "OPENBLAS_NUM_THREADS": null,
+        "MKL_NUM_THREADS": null
+      },
+      "torch_num_threads": 16
+    },
+    "git": {
+      "commit": "2dfc9687ea944c665c81d072aa9a0c6349b41a54",
+      "dirty": false
+    }
+  },
+  "results": {
+    "model": "cnn",
+    "runs": 3,
+    "epochs": 5,
+    "train_subset": null,
+    "lr": 0.003,
+    "batch_size": 64,
+    "data": "MNIST",
+    "identical_batch_order_and_init": true,
+    "summary": {
+      "diffcore": {
+        "params": 52138,
+        "time_per_epoch_s": {
+          "median": 23.61061758400001,
+          "q1": 23.423111122000023,
+          "q3": 24.131584400499946,
+          "iqr": 0.7084732784999233,
+          "samples": [
+            19.640923429000054,
+            20.849396969999816,
+            21.126547953,
+            23.353962023000122,
+            23.492260220999924,
+            23.577925822999987,
+            23.58840108100003,
+            23.61061758400001,
+            23.69570722399999,
+            23.763659751999967,
+            23.816667771999846,
+            24.446501029000046,
+            26.09351160799997,
+            27.735554840000077,
+            28.610606354000083
+          ]
+        },
+        "total_train_time_s": {
+          "median": 115.99098378199983,
+          "q1": 115.43757320149984,
+          "q3": 121.25904052100003,
+          "iqr": 5.8214673195001865,
+          "samples": [
+            114.88416262099986,
+            115.99098378199983,
+            126.52709726000023
+          ]
+        },
+        "final_train_loss": {
+          "median": 0.03059081027939577,
+          "q1": 0.03059081027939577,
+          "q3": 0.03059081027939577,
+          "iqr": 0.0,
+          "samples": [
+            0.03059081027939577,
+            0.03059081027939577,
+            0.03059081027939577
+          ]
+        },
+        "test_accuracy": {
+          "median": 0.9883,
+          "q1": 0.9883,
+          "q3": 0.9883,
+          "iqr": 0.0,
+          "samples": [
+            0.9883,
+            0.9883,
+            0.9883
+          ]
+        },
+        "rss_baseline_bytes": {
+          "median": 259903488,
+          "q1": 259868672.0,
+          "q3": 259954688.0,
+          "iqr": 86016.0,
+          "samples": [
+            259833856,
+            259903488,
+            260005888
+          ]
+        },
+        "rss_sampled_max_bytes": {
+          "median": 276774912,
+          "q1": 276740096.0,
+          "q3": 276826112.0,
+          "iqr": 86016.0,
+          "samples": [
+            276705280,
+            276774912,
+            276877312
+          ]
+        },
+        "rss_increase_bytes": {
+          "median": 16871424,
+          "q1": 16871424.0,
+          "q3": 16871424.0,
+          "iqr": 0.0,
+          "samples": [
+            16871424,
+            16871424,
+            16871424
+          ]
+        },
+        "process_lifetime_peak_rss_bytes": {
+          "median": 439857152,
+          "q1": 439818240.0,
+          "q3": 439863296.0,
+          "iqr": 45056.0,
+          "samples": [
+            439779328,
+            439857152,
+            439869440
+          ]
+        }
+      },
+      "torch": {
+        "params": 52138,
+        "time_per_epoch_s": {
+          "median": 3.784708693000084,
+          "q1": 3.5493765139999596,
+          "q3": 3.8491779360000464,
+          "iqr": 0.29980142200008686,
+          "samples": [
+            2.721631249000211,
+            3.103308750999986,
+            3.1490283220000492,
+            3.4413701999999375,
+            3.6573828279999816,
+            3.755356134000067,
+            3.7845212120000724,
+            3.784708693000084,
+            3.792569849000074,
+            3.822743945999946,
+            3.8384557850001784,
+            3.8599000869999145,
+            3.86513564400002,
+            3.87539870899991,
+            3.911472617000072
+          ]
+        },
+        "total_train_time_s": {
+          "median": 18.346777526000324,
+          "q1": 17.9356021345003,
+          "q3": 18.419278641500114,
+          "iqr": 0.4836765069998137,
+          "samples": [
+            17.524426743000276,
+            18.346777526000324,
+            18.491779756999904
+          ]
+        },
+        "final_train_loss": {
+          "median": 0.029916428048036653,
+          "q1": 0.029916428048036653,
+          "q3": 0.029916428048036653,
+          "iqr": 0.0,
+          "samples": [
+            0.029916428048036653,
+            0.029916428048036653,
+            0.029916428048036653
+          ]
+        },
+        "test_accuracy": {
+          "median": 0.9881,
+          "q1": 0.9881,
+          "q3": 0.9881,
+          "iqr": 0.0,
+          "samples": [
+            0.9881,
+            0.9881,
+            0.9881
+          ]
+        },
+        "rss_baseline_bytes": {
+          "median": 556912640,
+          "q1": 556886016.0,
+          "q3": 556918784.0,
+          "iqr": 32768.0,
+          "samples": [
+            556859392,
+            556912640,
+            556924928
+          ]
+        },
+        "rss_sampled_max_bytes": {
+          "median": 585621504,
+          "q1": 585519104.0,
+          "q3": 585748480.0,
+          "iqr": 229376.0,
+          "samples": [
+            585416704,
+            585621504,
+            585875456
+          ]
+        },
+        "rss_increase_bytes": {
+          "median": 28762112,
+          "q1": 28626944.0,
+          "q3": 28862464.0,
+          "iqr": 235520.0,
+          "samples": [
+            28491776,
+            28762112,
+            28962816
+          ]
+        },
+        "process_lifetime_peak_rss_bytes": {
+          "median": 585625600,
+          "q1": 585523200.0,
+          "q3": 585754624.0,
+          "iqr": 231424.0,
+          "samples": [
+            585420800,
+            585625600,
+            585883648
+          ]
+        }
+      }
+    },
+    "timing_runs": [
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          19.640923429000054,
+          24.446501029000046,
+          26.09351160799997,
+          27.735554840000077,
+          28.610606354000083
+        ],
+        "total_train_time_s": 126.52709726000023,
+        "train_loss": [
+          0.17736387819187208,
+          0.05959712663685734,
+          0.04422978056079962,
+          0.036196769693189045,
+          0.03059081027939577
+        ],
+        "final_train_loss": 0.03059081027939577,
+        "test_accuracy": 0.9883
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          3.1490283220000492,
+          3.784708693000084,
+          3.822743945999946,
+          3.8599000869999145,
+          3.87539870899991
+        ],
+        "total_train_time_s": 18.491779756999904,
+        "train_loss": [
+          0.17805665354464542,
+          0.059331790071454914,
+          0.044371650484001095,
+          0.03606811265417121,
+          0.029916428048036653
+        ],
+        "final_train_loss": 0.029916428048036653,
+        "test_accuracy": 0.9881
+      },
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          20.849396969999816,
+          23.353962023000122,
+          23.492260220999924,
+          23.61061758400001,
+          23.577925822999987
+        ],
+        "total_train_time_s": 114.88416262099986,
+        "train_loss": [
+          0.17736387819187208,
+          0.05959712663685734,
+          0.04422978056079962,
+          0.036196769693189045,
+          0.03059081027939577
+        ],
+        "final_train_loss": 0.03059081027939577,
+        "test_accuracy": 0.9883
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          3.103308750999986,
+          3.755356134000067,
+          3.7845212120000724,
+          3.8384557850001784,
+          3.86513564400002
+        ],
+        "total_train_time_s": 18.346777526000324,
+        "train_loss": [
+          0.17805665354464542,
+          0.059331790071454914,
+          0.044371650484001095,
+          0.03606811265417121,
+          0.029916428048036653
+        ],
+        "final_train_loss": 0.029916428048036653,
+        "test_accuracy": 0.9881
+      },
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          21.126547953,
+          23.58840108100003,
+          23.69570722399999,
+          23.816667771999846,
+          23.763659751999967
+        ],
+        "total_train_time_s": 115.99098378199983,
+        "train_loss": [
+          0.17736387819187208,
+          0.05959712663685734,
+          0.04422978056079962,
+          0.036196769693189045,
+          0.03059081027939577
+        ],
+        "final_train_loss": 0.03059081027939577,
+        "test_accuracy": 0.9883
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          2.721631249000211,
+          3.4413701999999375,
+          3.6573828279999816,
+          3.792569849000074,
+          3.911472617000072
+        ],
+        "total_train_time_s": 17.524426743000276,
+        "train_loss": [
+          0.17805665354464542,
+          0.059331790071454914,
+          0.044371650484001095,
+          0.03606811265417121,
+          0.029916428048036653
+        ],
+        "final_train_loss": 0.029916428048036653,
+        "test_accuracy": 0.9881
+      }
+    ],
+    "memory_runs": [
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 439779328,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 13076885,
+        "rss_baseline_bytes": 260005888,
+        "rss_sampled_max_bytes": 276877312,
+        "rss_increase_bytes": 16871424,
+        "rss_interval_s": 0.001,
+        "rss_samples": 110593,
+        "rss_largest_gap_s": 0.01755954100008239,
+        "rss_window_s": 119.80801267600009
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 585420800,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556924928,
+        "rss_sampled_max_bytes": 585416704,
+        "rss_increase_bytes": 28491776,
+        "rss_interval_s": 0.001,
+        "rss_samples": 17395,
+        "rss_largest_gap_s": 0.0023168549998899834,
+        "rss_window_s": 19.193843404000063
+      },
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 439857152,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 13076542,
+        "rss_baseline_bytes": 259833856,
+        "rss_sampled_max_bytes": 276705280,
+        "rss_increase_bytes": 16871424,
+        "rss_interval_s": 0.001,
+        "rss_samples": 108682,
+        "rss_largest_gap_s": 0.006698932000062996,
+        "rss_window_s": 117.82468779500005
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 585625600,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556859392,
+        "rss_sampled_max_bytes": 585621504,
+        "rss_increase_bytes": 28762112,
+        "rss_interval_s": 0.001,
+        "rss_samples": 19417,
+        "rss_largest_gap_s": 0.0012010670000108803,
+        "rss_window_s": 20.808871388999933
+      },
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=(2, 2), stride=(2, 2), padding=(0, 0))\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 439869440,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 13076199,
+        "rss_baseline_bytes": 259903488,
+        "rss_sampled_max_bytes": 276774912,
+        "rss_increase_bytes": 16871424,
+        "rss_interval_s": 0.001,
+        "rss_samples": 108994,
+        "rss_largest_gap_s": 0.005000439000014012,
+        "rss_window_s": 118.28463398200006
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 52138,
+        "initial_parameters_sha256": "bdf6fa3e9c0ea8ec0e7c894dda7fc4ebf8494bc0eeb9b14e70de53be4b83e884",
+        "model": "Sequential(\n  (0): Conv2d(1, 8, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (1): ReLU()\n  (2): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (3): Conv2d(8, 16, kernel_size=(3, 3), stride=(1, 1), padding=(1, 1))\n  (4): ReLU()\n  (5): MaxPool2d(kernel_size=2, stride=2, padding=0, dilation=1, ceil_mode=False)\n  (6): Flatten(start_dim=1, end_dim=-1)\n  (7): Linear(in_features=784, out_features=64, bias=True)\n  (8): ReLU()\n  (9): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 585883648,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556912640,
+        "rss_sampled_max_bytes": 585875456,
+        "rss_increase_bytes": 28962816,
+        "rss_interval_s": 0.001,
+        "rss_samples": 35225,
+        "rss_largest_gap_s": 0.0015177799998582486,
+        "rss_window_s": 39.87356146999991
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+linear: final loss 0.6931, accuracy 0.75 on the 4 XOR points, max |p - 0.5| = 3.0e-08
+   mlp: final loss 0.0013, accuracy 1.00 on the 4 XOR points, max |p - 0.5| = 5.0e-01
+The linear model ends at loss ln 2 = 0.6931 with p = 0.5 everywhere: its accuracy comes from the rounding of near-zero logits, not from a learned boundary.
+MLP at seed 0: PASS (100% required)
+MLP reaches 100% for 19 of 20 seeds (0..19)
+wrote runs/xor/20261223T182113Z/xor_boundaries.png
+copied to docs/images/xor_boundaries.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/xor/20261223T182113Z/record.json

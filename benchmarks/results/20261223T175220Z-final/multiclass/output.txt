@@ -1,0 +1,73 @@
+scheduler: CosineAnnealingLR(T_max=60), Adam's lr goes from 0.01 towards 0. Why: at a constant lr the validation loss keeps spiking after it flattens; shrinking steps let the model settle, so the final epoch is not a lucky or unlucky one.
+epoch 1/60: train_loss 0.7709, accuracy 0.5844, val_loss 0.5920, val_accuracy 0.6833 (0.01s)
+epoch 2/60: train_loss 0.4427, accuracy 0.8122, val_loss 0.3555, val_accuracy 0.8433 (0.01s)
+epoch 3/60: train_loss 0.2453, accuracy 0.9233, val_loss 0.1969, val_accuracy 0.9467 (0.01s)
+epoch 4/60: train_loss 0.1348, accuracy 0.9556, val_loss 0.1352, val_accuracy 0.9733 (0.01s)
+epoch 5/60: train_loss 0.09487, accuracy 0.9722, val_loss 0.1145, val_accuracy 0.9633 (0.01s)
+epoch 6/60: train_loss 0.07289, accuracy 0.9733, val_loss 0.1064, val_accuracy 0.9700 (0.01s)
+epoch 7/60: train_loss 0.06056, accuracy 0.9800, val_loss 0.1053, val_accuracy 0.9767 (0.01s)
+epoch 8/60: train_loss 0.09015, accuracy 0.9722, val_loss 0.07888, val_accuracy 0.9800 (0.01s)
+epoch 9/60: train_loss 0.04322, accuracy 0.9900, val_loss 0.07873, val_accuracy 0.9833 (0.01s)
+epoch 10/60: train_loss 0.03862, accuracy 0.9889, val_loss 0.07500, val_accuracy 0.9800 (0.01s)
+epoch 11/60: train_loss 0.03574, accuracy 0.9922, val_loss 0.07583, val_accuracy 0.9700 (0.01s)
+epoch 12/60: train_loss 0.04357, accuracy 0.9811, val_loss 0.06168, val_accuracy 0.9833 (0.01s)
+epoch 13/60: train_loss 0.02953, accuracy 0.9911, val_loss 0.07327, val_accuracy 0.9767 (0.01s)
+epoch 14/60: train_loss 0.03060, accuracy 0.9878, val_loss 0.06769, val_accuracy 0.9867 (0.01s)
+epoch 15/60: train_loss 0.02579, accuracy 0.9933, val_loss 0.08321, val_accuracy 0.9767 (0.01s)
+epoch 16/60: train_loss 0.02782, accuracy 0.9878, val_loss 0.07288, val_accuracy 0.9867 (0.01s)
+epoch 17/60: train_loss 0.02491, accuracy 0.9922, val_loss 0.06224, val_accuracy 0.9833 (0.01s)
+epoch 18/60: train_loss 0.03668, accuracy 0.9844, val_loss 0.08959, val_accuracy 0.9733 (0.01s)
+epoch 19/60: train_loss 0.03514, accuracy 0.9867, val_loss 0.09545, val_accuracy 0.9767 (0.01s)
+epoch 20/60: train_loss 0.03149, accuracy 0.9889, val_loss 0.07187, val_accuracy 0.9833 (0.01s)
+epoch 21/60: train_loss 0.02523, accuracy 0.9933, val_loss 0.07102, val_accuracy 0.9800 (0.01s)
+epoch 22/60: train_loss 0.02574, accuracy 0.9878, val_loss 0.07608, val_accuracy 0.9800 (0.01s)
+epoch 23/60: train_loss 0.02740, accuracy 0.9900, val_loss 0.06897, val_accuracy 0.9833 (0.01s)
+epoch 24/60: train_loss 0.02877, accuracy 0.9867, val_loss 0.06837, val_accuracy 0.9867 (0.01s)
+epoch 25/60: train_loss 0.01801, accuracy 0.9933, val_loss 0.06574, val_accuracy 0.9867 (0.01s)
+epoch 26/60: train_loss 0.02565, accuracy 0.9911, val_loss 0.07513, val_accuracy 0.9833 (0.01s)
+epoch 27/60: train_loss 0.02000, accuracy 0.9933, val_loss 0.06931, val_accuracy 0.9867 (0.01s)
+epoch 28/60: train_loss 0.01990, accuracy 0.9933, val_loss 0.07068, val_accuracy 0.9867 (0.01s)
+epoch 29/60: train_loss 0.01899, accuracy 0.9933, val_loss 0.07000, val_accuracy 0.9833 (0.01s)
+epoch 30/60: train_loss 0.01645, accuracy 0.9933, val_loss 0.08322, val_accuracy 0.9833 (0.01s)
+epoch 31/60: train_loss 0.01953, accuracy 0.9900, val_loss 0.07225, val_accuracy 0.9867 (0.01s)
+epoch 32/60: train_loss 0.01599, accuracy 0.9956, val_loss 0.07245, val_accuracy 0.9867 (0.01s)
+epoch 33/60: train_loss 0.01629, accuracy 0.9933, val_loss 0.07258, val_accuracy 0.9867 (0.01s)
+epoch 34/60: train_loss 0.01515, accuracy 0.9956, val_loss 0.07345, val_accuracy 0.9867 (0.01s)
+epoch 35/60: train_loss 0.01551, accuracy 0.9944, val_loss 0.08391, val_accuracy 0.9833 (0.01s)
+epoch 36/60: train_loss 0.01954, accuracy 0.9911, val_loss 0.07511, val_accuracy 0.9867 (0.01s)
+epoch 37/60: train_loss 0.01467, accuracy 0.9956, val_loss 0.07679, val_accuracy 0.9867 (0.01s)
+epoch 38/60: train_loss 0.01331, accuracy 0.9967, val_loss 0.07579, val_accuracy 0.9867 (0.01s)
+epoch 39/60: train_loss 0.01529, accuracy 0.9933, val_loss 0.07648, val_accuracy 0.9867 (0.01s)
+epoch 40/60: train_loss 0.01472, accuracy 0.9944, val_loss 0.08099, val_accuracy 0.9867 (0.01s)
+epoch 41/60: train_loss 0.01609, accuracy 0.9933, val_loss 0.07450, val_accuracy 0.9867 (0.01s)
+epoch 42/60: train_loss 0.01399, accuracy 0.9967, val_loss 0.07457, val_accuracy 0.9867 (0.01s)
+epoch 43/60: train_loss 0.01457, accuracy 0.9944, val_loss 0.07695, val_accuracy 0.9867 (0.01s)
+epoch 44/60: train_loss 0.01561, accuracy 0.9944, val_loss 0.07696, val_accuracy 0.9867 (0.01s)
+epoch 45/60: train_loss 0.01449, accuracy 0.9956, val_loss 0.07891, val_accuracy 0.9867 (0.01s)
+epoch 46/60: train_loss 0.01331, accuracy 0.9967, val_loss 0.07927, val_accuracy 0.9867 (0.01s)
+epoch 47/60: train_loss 0.01326, accuracy 0.9978, val_loss 0.07784, val_accuracy 0.9867 (0.01s)
+epoch 48/60: train_loss 0.01367, accuracy 0.9956, val_loss 0.07866, val_accuracy 0.9867 (0.01s)
+epoch 49/60: train_loss 0.01257, accuracy 0.9978, val_loss 0.07801, val_accuracy 0.9867 (0.01s)
+epoch 50/60: train_loss 0.01269, accuracy 0.9978, val_loss 0.07889, val_accuracy 0.9867 (0.01s)
+epoch 51/60: train_loss 0.01205, accuracy 0.9978, val_loss 0.07888, val_accuracy 0.9867 (0.01s)
+epoch 52/60: train_loss 0.01250, accuracy 0.9967, val_loss 0.07894, val_accuracy 0.9867 (0.01s)
+epoch 53/60: train_loss 0.01225, accuracy 0.9967, val_loss 0.07919, val_accuracy 0.9867 (0.01s)
+epoch 54/60: train_loss 0.01210, accuracy 0.9967, val_loss 0.07915, val_accuracy 0.9867 (0.01s)
+epoch 55/60: train_loss 0.01186, accuracy 0.9967, val_loss 0.07904, val_accuracy 0.9867 (0.01s)
+epoch 56/60: train_loss 0.01185, accuracy 0.9978, val_loss 0.07917, val_accuracy 0.9867 (0.01s)
+epoch 57/60: train_loss 0.01185, accuracy 0.9978, val_loss 0.07925, val_accuracy 0.9867 (0.01s)
+epoch 58/60: train_loss 0.01183, accuracy 0.9978, val_loss 0.07919, val_accuracy 0.9867 (0.01s)
+epoch 59/60: train_loss 0.01178, accuracy 0.9978, val_loss 0.07922, val_accuracy 0.9867 (0.01s)
+epoch 60/60: train_loss 0.01177, accuracy 0.9978, val_loss 0.07922, val_accuracy 0.9867 (0.01s)
+validation accuracy 0.9867
+validation confusion matrix (rows true, columns predicted):
+[[98  1  1]
+ [ 1 99  0]
+ [ 0  1 99]]
+wrote runs/multiclass/20261223T182115Z/multiclass_confusion.png
+copied to docs/images/multiclass_confusion.png
+wrote runs/multiclass/20261223T182115Z/multiclass_regions.png
+copied to docs/images/multiclass_regions.png
+wrote runs/multiclass/20261223T182115Z/multiclass_loss.png
+copied to docs/images/multiclass_loss.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/multiclass/20261223T182115Z/record.json

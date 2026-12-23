@@ -1,0 +1,25 @@
+epoch 1/20: train_loss 0.3338, binary_accuracy 0.8825, val_loss 0.1574, val_binary_accuracy 0.9900 (0.00s)
+epoch 2/20: train_loss 0.1378, binary_accuracy 0.9875, val_loss 0.09399, val_binary_accuracy 0.9950 (0.00s)
+epoch 3/20: train_loss 0.09543, binary_accuracy 0.9950, val_loss 0.06935, val_binary_accuracy 0.9950 (0.00s)
+epoch 4/20: train_loss 0.07607, binary_accuracy 0.9975, val_loss 0.05581, val_binary_accuracy 0.9950 (0.00s)
+epoch 5/20: train_loss 0.06466, binary_accuracy 0.9950, val_loss 0.04714, val_binary_accuracy 0.9950 (0.00s)
+epoch 6/20: train_loss 0.05697, binary_accuracy 0.9950, val_loss 0.04124, val_binary_accuracy 1.0000 (0.00s)
+epoch 7/20: train_loss 0.05158, binary_accuracy 0.9950, val_loss 0.03683, val_binary_accuracy 1.0000 (0.00s)
+epoch 8/20: train_loss 0.04745, binary_accuracy 0.9950, val_loss 0.03341, val_binary_accuracy 1.0000 (0.00s)
+epoch 9/20: train_loss 0.04421, binary_accuracy 0.9950, val_loss 0.03072, val_binary_accuracy 1.0000 (0.00s)
+epoch 10/20: train_loss 0.04161, binary_accuracy 0.9950, val_loss 0.02849, val_binary_accuracy 1.0000 (0.00s)
+epoch 11/20: train_loss 0.03945, binary_accuracy 0.9950, val_loss 0.02666, val_binary_accuracy 1.0000 (0.00s)
+epoch 12/20: train_loss 0.03765, binary_accuracy 0.9950, val_loss 0.02509, val_binary_accuracy 1.0000 (0.00s)
+epoch 13/20: train_loss 0.03609, binary_accuracy 0.9950, val_loss 0.02369, val_binary_accuracy 1.0000 (0.00s)
+epoch 14/20: train_loss 0.03470, binary_accuracy 0.9950, val_loss 0.02251, val_binary_accuracy 1.0000 (0.00s)
+epoch 15/20: train_loss 0.03352, binary_accuracy 0.9950, val_loss 0.02144, val_binary_accuracy 1.0000 (0.00s)
+epoch 16/20: train_loss 0.03245, binary_accuracy 0.9950, val_loss 0.02050, val_binary_accuracy 1.0000 (0.00s)
+epoch 17/20: train_loss 0.03149, binary_accuracy 0.9950, val_loss 0.01965, val_binary_accuracy 1.0000 (0.00s)
+epoch 18/20: train_loss 0.03064, binary_accuracy 0.9950, val_loss 0.01890, val_binary_accuracy 1.0000 (0.00s)
+epoch 19/20: train_loss 0.02987, binary_accuracy 0.9950, val_loss 0.01823, val_binary_accuracy 1.0000 (0.00s)
+epoch 20/20: train_loss 0.02919, binary_accuracy 0.9950, val_loss 0.01760, val_binary_accuracy 1.0000 (0.00s)
+weights [-1.5052, -1.6836], bias -0.3554
+train accuracy 0.9950 (PASS: > 0.95), val 1.0000
+wrote runs/logistic_regression/20261223T182111Z/logistic_regression_boundary.png
+copied to docs/images/logistic_regression_boundary.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/logistic_regression/20261223T182111Z/record.json

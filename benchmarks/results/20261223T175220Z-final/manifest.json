@@ -1,0 +1,255 @@
+{
+  "status": "complete",
+  "commit": "2dfc9687ea944c665c81d072aa9a0c6349b41a54",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "cpu_count": {
+      "logical": 22,
+      "physical": 16
+    },
+    "memory_gb": 14.49,
+    "os": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "diffcore_path": "/home/jainam-modi/Desktop/Projects/DiffCore/src/diffcore",
+    "torch": "2.16.0+cpu",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    },
+    "git": {
+      "commit": "2dfc9687ea944c665c81d072aa9a0c6349b41a54",
+      "dirty": false
+    }
+  },
+  "starts": [
+    {
+      "utc": "2026-12-23T17:52:20+00:00",
+      "from_step": "ops",
+      "forced": false,
+      "overridden": [],
+      "machine": {
+        "uptime": "23:22:20 up 4 min,  1 user,  load average: 0.82, 1.08, 0.51",
+        "load_average": [
+          0.82,
+          1.08,
+          0.51
+        ],
+        "cpu_governor": [
+          "powersave"
+        ],
+        "power_profile": "performance",
+        "ac_power_online": false,
+        "kernel": "7.0.0-48-generic",
+        "memory_bytes": {
+          "MemTotal": 15556411392,
+          "MemFree": 9845723136,
+          "MemAvailable": 13279571968
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "ops",
+      "command": ".venv/bin/python benchmarks/ops.py --threads both --out benchmarks/results/20261223T175220Z-final/ops",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:52:21+00:00",
+      "ended_utc": "2026-12-23T17:54:42+00:00",
+      "duration_s": 141.013,
+      "exit_code": 0
+    },
+    {
+      "name": "autograd_overhead",
+      "command": ".venv/bin/python benchmarks/autograd_overhead.py --threads both --out benchmarks/results/20261223T175220Z-final/autograd_overhead",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:54:42+00:00",
+      "ended_utc": "2026-12-23T17:54:51+00:00",
+      "duration_s": 9.578,
+      "exit_code": 0
+    },
+    {
+      "name": "grad_accuracy",
+      "command": ".venv/bin/python benchmarks/grad_accuracy.py --threads both --out benchmarks/results/20261223T175220Z-final/grad_accuracy",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:54:51+00:00",
+      "ended_utc": "2026-12-23T17:54:54+00:00",
+      "duration_s": 2.852,
+      "exit_code": 0
+    },
+    {
+      "name": "optimizers",
+      "command": ".venv/bin/python benchmarks/optimizers.py --threads both --out benchmarks/results/20261223T175220Z-final/optimizers",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:54:54+00:00",
+      "ended_utc": "2026-12-23T17:54:58+00:00",
+      "duration_s": 3.858,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_compare_mlp",
+      "command": ".venv/bin/python benchmarks/mnist_compare.py --model mlp --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T175220Z-final/mnist_compare_mlp",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:54:58+00:00",
+      "ended_utc": "2026-12-23T17:56:38+00:00",
+      "duration_s": 100.166,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_compare_cnn",
+      "command": ".venv/bin/python benchmarks/mnist_compare.py --model cnn --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T175220Z-final/mnist_compare_cnn",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T17:56:38+00:00",
+      "ended_utc": "2026-12-23T18:19:47+00:00",
+      "duration_s": 1388.853,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_mlp",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_mlp.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:19:47+00:00",
+      "ended_utc": "2026-12-23T18:19:54+00:00",
+      "duration_s": 6.421,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_cnn",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_cnn.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:19:54+00:00",
+      "ended_utc": "2026-12-23T18:21:10+00:00",
+      "duration_s": 76.372,
+      "exit_code": 0
+    },
+    {
+      "name": "linear_regression",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/linear_regression.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:21:10+00:00",
+      "ended_utc": "2026-12-23T18:21:11+00:00",
+      "duration_s": 0.547,
+      "exit_code": 0
+    },
+    {
+      "name": "logistic_regression",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/logistic_regression.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:21:11+00:00",
+      "ended_utc": "2026-12-23T18:21:11+00:00",
+      "duration_s": 0.525,
+      "exit_code": 0
+    },
+    {
+      "name": "xor",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/xor.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:21:11+00:00",
+      "ended_utc": "2026-12-23T18:21:14+00:00",
+      "duration_s": 2.522,
+      "exit_code": 0
+    },
+    {
+      "name": "multiclass",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/multiclass.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:21:14+00:00",
+      "ended_utc": "2026-12-23T18:21:15+00:00",
+      "duration_s": 1.275,
+      "exit_code": 0
+    },
+    {
+      "name": "init_demo",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/init_demo.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:21:15+00:00",
+      "ended_utc": "2026-12-23T18:21:16+00:00",
+      "duration_s": 0.801,
+      "exit_code": 0
+    }
+  ],
+  "docs_images_sha256": {
+    "docs/images/mnist_mlp_loss.png": "81462c4ee087e0afba962cc3513eba9d70babbe9c9234ec87fb6fb0de1aa2206",
+    "docs/images/mnist_cnn_loss.png": "cb9e9105e74285cb7102a048c1b631c1be0101a8ca2b93725c08ff150c8c5443"
+  },
+  "raw_files_sha256": {
+    "autograd_overhead/autograd_overhead_threads-1.json": "12ef456811d47e4f551ca03c76ed99bfad63f27705f24e280926591eedee1520",
+    "autograd_overhead/autograd_overhead_threads-default.json": "7bfd4a6d5c48970d7bd87bb20a280aabcb282fbb2d1959f07ae214d9ce85d66d",
+    "autograd_overhead/output.txt": "865f2e2ebee2116593639f0c54a79058c9ae7de479d78e317f7c8da67aa517a7",
+    "grad_accuracy/grad_accuracy_threads-1.json": "621ac004bdef59aa15b2296d560d0bf61d328a154e7573d06ae83af9c633cbd9",
+    "grad_accuracy/grad_accuracy_threads-default.json": "e7b15ea1dd423b434c94f1352aa301b4f5b4ba762cc301f3521ea05e0934674f",
+    "grad_accuracy/output.txt": "e2e8de3b28bef67b48a9b7bf4f65c72feadeb65e12abc559ffdf3515417e294b",
+    "init_demo/init_activation_std.png": "c124845f5946934363ba73a4cc52551d37c785095f98a75dccffdb87e29c11b7",
+    "init_demo/output.txt": "3df9a788f38f3df513a5f2a80ae7ecc8a5cf08b9e15ce2194ea1b9599b6f1737",
+    "init_demo/record.json": "6d6d60e811af75542976eb01edf54c0722691c6c41a020098fabc8947e0262f5",
+    "linear_regression/linear_regression_loss.png": "344e964afa019629467614ae86398109d8e11ce39df4fbb1c8efa55636f1ff70",
+    "linear_regression/output.txt": "caa057001e777439e427aa80366507a295e6d9f2c580fe005dd14a365304b385",
+    "linear_regression/record.json": "27daf3601066ab053d3ea97a14c2d202d436085f4083a29b606130399adbdf2d",
+    "logistic_regression/logistic_regression_boundary.png": "066200a08adf6b138034d77e3d697f3833a307d65840b3be756aa71d63849f1f",
+    "logistic_regression/output.txt": "b0992044a10be81c4bf54d48a823b1bdf945f8d399b40cdd711b52fc75627e52",
+    "logistic_regression/record.json": "9ffa39bb8233bf229621b1aadc7477445039266f05f7a9a4c98d149358a8590d",
+    "mnist_cnn/logits.npy": "b5bee8da3516fa626535e5072e1fc1fb8f7911e3d0cf3c3db4a99137c0bdffc6",
+    "mnist_cnn/mnist_cnn_loss.png": "cb9e9105e74285cb7102a048c1b631c1be0101a8ca2b93725c08ff150c8c5443",
+    "mnist_cnn/model.npz": "fedbf52b7e99fdb7887bb084a2f7486f29385801eab373db22ac1d9eed2a9ab4",
+    "mnist_cnn/output.txt": "9ed9421eb21e415018ef51d8b1e6cbbabdd1761eedd3b4d3da19bd1482d617f5",
+    "mnist_cnn/record.json": "e3ecaf3f5523fe96346bbd40c9bec9e9342400fca83d189dc9911d4c791d3288",
+    "mnist_compare_cnn/mnist_compare_threads-1.json": "6ffcda9fd093a3ca15b9d033484c50dcba7a3e68db79a623c8dfcd2dabdd5721",
+    "mnist_compare_cnn/mnist_compare_threads-default.json": "48525e0d5d72c8a7164fa6552d405c2d787c303b81b8d7c2fb200a4f6ff33c0b",
+    "mnist_compare_cnn/output.txt": "4055d461329b37c08c113335a2436b74085250f74e27d3bee3a535ad4a40ef85",
+    "mnist_compare_mlp/mnist_compare_threads-1.json": "9a141f0c5824e42ed74b25d55c25594f6206bf910bfaca27fce85b7e68fa31a0",
+    "mnist_compare_mlp/mnist_compare_threads-default.json": "dd1c8f0c14a38e39348c32339662b0b140140d817545f10dc2d326e38cbbdbc6",
+    "mnist_compare_mlp/output.txt": "33288d18e3889d79fe9bcecd14f8111efef26394e0474b1ee5f3f15112e05481",
+    "mnist_mlp/logits.npy": "ae3c748280a872c18dcdcbcc2e9ceebd3b249b6feb5de46d01e55ba07b2f104a",
+    "mnist_mlp/mnist_mlp_loss.png": "81462c4ee087e0afba962cc3513eba9d70babbe9c9234ec87fb6fb0de1aa2206",
+    "mnist_mlp/mnist_mlp_predictions.png": "a98b6eb148daf0fa7269fd8524ca1abe37989e458e8f8dfc7b3b222a52f8bf2b",
+    "mnist_mlp/model.npz": "4ec2605df97d46fef1d5df77277721f06af395418ea362c48ba7fec4178f56f4",
+    "mnist_mlp/output.txt": "b6005210f3607508fc292d32b0d20ce0cd7f8de1f140c5ddaf1ed417fac6d849",
+    "mnist_mlp/record.json": "c981d5b1bbb41fedeef12e9fa9a1e69db321c2f60ebb89507bbf9b52e2a6d7de",
+    "multiclass/multiclass_confusion.png": "b9d362b2a02882e33c297eb27437d020e5193d29213185596ab51242bbe186d6",
+    "multiclass/multiclass_loss.png": "c6f11e79b3fadf11ab5d8865d514c2f194e24bf414702c3f50d6f2f61c18009f",
+    "multiclass/multiclass_regions.png": "5bff46b336e80914c8129d6450ed683a7376282ab42e5d82f05ee215b65bef87",
+    "multiclass/output.txt": "e64bd54d0ab4daf3541579f50e2f54bba8753d404235a5b2008dc1bc5cba7d6c",
+    "multiclass/record.json": "13068d34ee5b7dd490c181848b28b2c710cca422f8782bafd0e677efb644bfaa",
+    "ops/ops_threads-1.json": "d01375e2d6fcda178ae8950038a6ce1979fcb6ab65ddb8fc64817276ebf704e6",
+    "ops/ops_threads-default.json": "d7e6a95a8aed751797ed9ee5f978f156e2547932d53dbba5b901ee5bffd09a87",
+    "ops/output.txt": "6ffa1146faf746dffad519a0c6d136ba6bb961abbe073e62384b8ce47d0bf647",
+    "optimizers/optimizers_threads-1.json": "cfbfff0bf184713046c828bc304830d990c9556f1063cc589b4bfa80c4c6029f",
+    "optimizers/optimizers_threads-default.json": "50f700e705c9fbf8fbb7206901d1d18cac779e98d220698fe07cbeda0cc070d9",
+    "optimizers/output.txt": "a732416128709888e4709ded191f2dc7543f7f995f715334393350e54854413c",
+    "xor/output.txt": "d27cb2c468a58c61f6dfef8c526f5a95f429a9ce299911c13192ddf38926fc67",
+    "xor/record.json": "46a38cf54a7c8b9d7f2005d3b9412e749490ab2fa1e0424316c112e7deff7c99",
+    "xor/xor_boundaries.png": "0b084eb7c087bbd823bce06c9ea4a49d29b6f1cd789dd2600c5be007533ec4ad"
+  }
+}

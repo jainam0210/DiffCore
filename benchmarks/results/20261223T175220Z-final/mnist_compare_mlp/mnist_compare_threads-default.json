@@ -1,0 +1,582 @@
+{
+  "benchmark": "mnist_compare",
+  "quick": false,
+  "threads": "default",
+  "argv": [
+    "--model",
+    "mlp",
+    "--runs",
+    "3",
+    "--epochs",
+    "5",
+    "--threads",
+    "default",
+    "--out",
+    "benchmarks/results/20261223T175220Z-final/mnist_compare_mlp"
+  ],
+  "created_utc": "2026-12-23T17:56:38+00:00",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "cpu_count": {
+      "logical": 22,
+      "physical": 16
+    },
+    "memory_gb": 14.49,
+    "os": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "diffcore_path": "/home/jainam-modi/Desktop/Projects/DiffCore/src/diffcore",
+    "torch": "2.16.0+cpu",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    },
+    "threads": {
+      "env": {
+        "OMP_NUM_THREADS": null,
+        "OPENBLAS_NUM_THREADS": null,
+        "MKL_NUM_THREADS": null
+      },
+      "torch_num_threads": 16
+    },
+    "git": {
+      "commit": "2dfc9687ea944c665c81d072aa9a0c6349b41a54",
+      "dirty": false
+    }
+  },
+  "results": {
+    "model": "mlp",
+    "runs": 3,
+    "epochs": 5,
+    "train_subset": null,
+    "lr": 0.001,
+    "batch_size": 128,
+    "data": "MNIST",
+    "identical_batch_order_and_init": true,
+    "summary": {
+      "diffcore": {
+        "params": 109386,
+        "time_per_epoch_s": {
+          "median": 0.7021737279999911,
+          "q1": 0.68250036149999,
+          "q3": 0.7553540465000026,
+          "iqr": 0.07285368500001255,
+          "samples": [
+            0.6170027200000163,
+            0.6473719349999669,
+            0.674078129999998,
+            0.6805901239999912,
+            0.6844105989999889,
+            0.6881421809999893,
+            0.6961702170000308,
+            0.7021737279999911,
+            0.7227736520000008,
+            0.7453759790000163,
+            0.7505079200000182,
+            0.760200172999987,
+            0.7679208310000263,
+            0.799200796999969,
+            0.8212602170000309
+          ]
+        },
+        "total_train_time_s": {
+          "median": 3.6426683990000015,
+          "q1": 3.4827167910000014,
+          "q3": 3.71720701000001,
+          "iqr": 0.23449021900000844,
+          "samples": [
+            3.3227651830000013,
+            3.6426683990000015,
+            3.791745621000018
+          ]
+        },
+        "final_train_loss": {
+          "median": 0.05955910663387992,
+          "q1": 0.05955910663387992,
+          "q3": 0.05955910663387992,
+          "iqr": 0.0,
+          "samples": [
+            0.05955910663387992,
+            0.05955910663387992,
+            0.05955910663387992
+          ]
+        },
+        "test_accuracy": {
+          "median": 0.9712,
+          "q1": 0.9712,
+          "q3": 0.9712,
+          "iqr": 0.0,
+          "samples": [
+            0.9712,
+            0.9712,
+            0.9712
+          ]
+        },
+        "rss_baseline_bytes": {
+          "median": 259637248,
+          "q1": 259577856.0,
+          "q3": 259639296.0,
+          "iqr": 61440.0,
+          "samples": [
+            259518464,
+            259637248,
+            259641344
+          ]
+        },
+        "rss_sampled_max_bytes": {
+          "median": 262451200,
+          "q1": 262391808.0,
+          "q3": 262453248.0,
+          "iqr": 61440.0,
+          "samples": [
+            262332416,
+            262451200,
+            262455296
+          ]
+        },
+        "rss_increase_bytes": {
+          "median": 2813952,
+          "q1": 2813952.0,
+          "q3": 2813952.0,
+          "iqr": 0.0,
+          "samples": [
+            2813952,
+            2813952,
+            2813952
+          ]
+        },
+        "process_lifetime_peak_rss_bytes": {
+          "median": 439971840,
+          "q1": 439900160.0,
+          "q3": 439990272.0,
+          "iqr": 90112.0,
+          "samples": [
+            439828480,
+            439971840,
+            440008704
+          ]
+        }
+      },
+      "torch": {
+        "params": 109386,
+        "time_per_epoch_s": {
+          "median": 0.4567336029999751,
+          "q1": 0.4198372845000051,
+          "q3": 0.5375714835000167,
+          "iqr": 0.11773419900001159,
+          "samples": [
+            0.39186576099996273,
+            0.40110146500001065,
+            0.4057488540000236,
+            0.4058218389999979,
+            0.43385273000001234,
+            0.4381037459999675,
+            0.44043194700003596,
+            0.4567336029999751,
+            0.4668460130000085,
+            0.5221223610000152,
+            0.528577834000032,
+            0.5465651330000014,
+            0.5511971729999914,
+            0.5591968699999939,
+            0.5599496810000346
+          ]
+        },
+        "total_train_time_s": {
+          "median": 2.4764837279999483,
+          "q1": 2.300221421999993,
+          "q3": 2.4920779470000127,
+          "iqr": 0.19185652500001993,
+          "samples": [
+            2.1239591160000373,
+            2.4764837279999483,
+            2.507672166000077
+          ]
+        },
+        "final_train_loss": {
+          "median": 0.05916541750160131,
+          "q1": 0.05916541750160131,
+          "q3": 0.05916541750160131,
+          "iqr": 0.0,
+          "samples": [
+            0.05916541750160131,
+            0.05916541750160131,
+            0.05916541750160131
+          ]
+        },
+        "test_accuracy": {
+          "median": 0.972,
+          "q1": 0.972,
+          "q3": 0.972,
+          "iqr": 0.0,
+          "samples": [
+            0.972,
+            0.972,
+            0.972
+          ]
+        },
+        "rss_baseline_bytes": {
+          "median": 556793856,
+          "q1": 556789760.0,
+          "q3": 556816384.0,
+          "iqr": 26624.0,
+          "samples": [
+            556785664,
+            556793856,
+            556838912
+          ]
+        },
+        "rss_sampled_max_bytes": {
+          "median": 569761792,
+          "q1": 569761792.0,
+          "q3": 569790464.0,
+          "iqr": 28672.0,
+          "samples": [
+            569761792,
+            569761792,
+            569819136
+          ]
+        },
+        "rss_increase_bytes": {
+          "median": 12976128,
+          "q1": 12972032.0,
+          "q3": 12978176.0,
+          "iqr": 6144.0,
+          "samples": [
+            12967936,
+            12976128,
+            12980224
+          ]
+        },
+        "process_lifetime_peak_rss_bytes": {
+          "median": 569765888,
+          "q1": 569765888.0,
+          "q3": 569794560.0,
+          "iqr": 28672.0,
+          "samples": [
+            569765888,
+            569765888,
+            569823232
+          ]
+        }
+      }
+    },
+    "timing_runs": [
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.6170027200000163,
+          0.6473719349999669,
+          0.674078129999998,
+          0.6881421809999893,
+          0.6961702170000308
+        ],
+        "total_train_time_s": 3.3227651830000013,
+        "train_loss": [
+          0.34545123815861617,
+          0.1393120615720749,
+          0.09587537970326164,
+          0.07508050267127427,
+          0.05955910663387992
+        ],
+        "final_train_loss": 0.05955910663387992,
+        "test_accuracy": 0.9712
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.4057488540000236,
+          0.4058218389999979,
+          0.4381037459999675,
+          0.43385273000001234,
+          0.44043194700003596
+        ],
+        "total_train_time_s": 2.1239591160000373,
+        "train_loss": [
+          0.34552073203867134,
+          0.13972700510783628,
+          0.09614396954883228,
+          0.07462624123502862,
+          0.05916541750160131
+        ],
+        "final_train_loss": 0.05916541750160131,
+        "test_accuracy": 0.972
+      },
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.6844105989999889,
+          0.7021737279999911,
+          0.7453759790000163,
+          0.7505079200000182,
+          0.760200172999987
+        ],
+        "total_train_time_s": 3.6426683990000015,
+        "train_loss": [
+          0.34545123815861617,
+          0.1393120615720749,
+          0.09587537970326164,
+          0.07508050267127427,
+          0.05955910663387992
+        ],
+        "final_train_loss": 0.05955910663387992,
+        "test_accuracy": 0.9712
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.40110146500001065,
+          0.4668460130000085,
+          0.528577834000032,
+          0.5511971729999914,
+          0.5599496810000346
+        ],
+        "total_train_time_s": 2.507672166000077,
+        "train_loss": [
+          0.34552073203867134,
+          0.13972700510783628,
+          0.09614396954883228,
+          0.07462624123502862,
+          0.05916541750160131
+        ],
+        "final_train_loss": 0.05916541750160131,
+        "test_accuracy": 0.972
+      },
+      {
+        "framework": "diffcore",
+        "mode": "timing",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.6805901239999912,
+          0.7227736520000008,
+          0.7679208310000263,
+          0.799200796999969,
+          0.8212602170000309
+        ],
+        "total_train_time_s": 3.791745621000018,
+        "train_loss": [
+          0.34545123815861617,
+          0.1393120615720749,
+          0.09587537970326164,
+          0.07508050267127427,
+          0.05955910663387992
+        ],
+        "final_train_loss": 0.05955910663387992,
+        "test_accuracy": 0.9712
+      },
+      {
+        "framework": "torch",
+        "mode": "timing",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "epoch_time_s": [
+          0.39186576099996273,
+          0.4567336029999751,
+          0.5221223610000152,
+          0.5465651330000014,
+          0.5591968699999939
+        ],
+        "total_train_time_s": 2.4764837279999483,
+        "train_loss": [
+          0.34552073203867134,
+          0.13972700510783628,
+          0.09614396954883228,
+          0.07462624123502862,
+          0.05916541750160131
+        ],
+        "final_train_loss": 0.05916541750160131,
+        "test_accuracy": 0.972
+      }
+    ],
+    "memory_runs": [
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 439971840,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 2358184,
+        "rss_baseline_bytes": 259641344,
+        "rss_sampled_max_bytes": 262455296,
+        "rss_increase_bytes": 2813952,
+        "rss_interval_s": 0.001,
+        "rss_samples": 3603,
+        "rss_largest_gap_s": 0.0043490250000104425,
+        "rss_window_s": 3.861473831000012
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 0,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 569765888,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556793856,
+        "rss_sampled_max_bytes": 569761792,
+        "rss_increase_bytes": 12967936,
+        "rss_interval_s": 0.001,
+        "rss_samples": 3884,
+        "rss_largest_gap_s": 0.001142333000018425,
+        "rss_window_s": 4.1427631799999745
+      },
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 439828480,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 2358184,
+        "rss_baseline_bytes": 259518464,
+        "rss_sampled_max_bytes": 262332416,
+        "rss_increase_bytes": 2813952,
+        "rss_interval_s": 0.001,
+        "rss_samples": 3679,
+        "rss_largest_gap_s": 0.014990954999973383,
+        "rss_window_s": 3.953763732000027
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 1,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 569765888,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556785664,
+        "rss_sampled_max_bytes": 569761792,
+        "rss_increase_bytes": 12976128,
+        "rss_interval_s": 0.001,
+        "rss_samples": 2444,
+        "rss_largest_gap_s": 0.0012610210000048028,
+        "rss_window_s": 2.6098240080000323
+      },
+      {
+        "framework": "diffcore",
+        "mode": "memory",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 440008704,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": 2358184,
+        "rss_baseline_bytes": 259637248,
+        "rss_sampled_max_bytes": 262451200,
+        "rss_increase_bytes": 2813952,
+        "rss_interval_s": 0.001,
+        "rss_samples": 3801,
+        "rss_largest_gap_s": 0.0035602529999891885,
+        "rss_window_s": 4.061275056999989
+      },
+      {
+        "framework": "torch",
+        "mode": "memory",
+        "run_index": 2,
+        "epochs": 5,
+        "train_samples": 55000,
+        "batch_order_sha256": "2a17ea47a8ce0cb2210991c45e45c0fd4db7dbbd7b257009dca5d4cdfefe5ffe",
+        "params": 109386,
+        "initial_parameters_sha256": "e178ec0ffee26eeed8dd18eba690083fa6b443717bc63b20d033fc6437f4057c",
+        "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+        "process_lifetime_peak_rss_bytes": 569823232,
+        "process_lifetime_peak_rss_source": "VmHWM",
+        "tracemalloc_peak_bytes_20_steps": null,
+        "rss_baseline_bytes": 556838912,
+        "rss_sampled_max_bytes": 569819136,
+        "rss_increase_bytes": 12980224,
+        "rss_interval_s": 0.001,
+        "rss_samples": 2600,
+        "rss_largest_gap_s": 0.0033624019999933807,
+        "rss_window_s": 2.864439817999994
+      }
+    ]
+  }
+}

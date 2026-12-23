@@ -1,0 +1,28 @@
+2026-12-23T17:52:21Z START at step ops, commit 2dfc9687ea944c665c81d072aa9a0c6349b41a54, load 0.82 1.08 0.51 1/1017 21053, force 0
+2026-12-23T17:52:21Z STEP ops: .venv/bin/python benchmarks/ops.py --threads both --out benchmarks/results/20261223T175220Z-final/ops
+2026-12-23T17:54:42Z END ops: exit code 0
+2026-12-23T17:54:42Z STEP autograd_overhead: .venv/bin/python benchmarks/autograd_overhead.py --threads both --out benchmarks/results/20261223T175220Z-final/autograd_overhead
+2026-12-23T17:54:51Z END autograd_overhead: exit code 0
+2026-12-23T17:54:51Z STEP grad_accuracy: .venv/bin/python benchmarks/grad_accuracy.py --threads both --out benchmarks/results/20261223T175220Z-final/grad_accuracy
+2026-12-23T17:54:54Z END grad_accuracy: exit code 0
+2026-12-23T17:54:54Z STEP optimizers: .venv/bin/python benchmarks/optimizers.py --threads both --out benchmarks/results/20261223T175220Z-final/optimizers
+2026-12-23T17:54:58Z END optimizers: exit code 0
+2026-12-23T17:54:58Z STEP mnist_compare_mlp: .venv/bin/python benchmarks/mnist_compare.py --model mlp --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T175220Z-final/mnist_compare_mlp
+2026-12-23T17:56:38Z END mnist_compare_mlp: exit code 0
+2026-12-23T17:56:38Z STEP mnist_compare_cnn: .venv/bin/python benchmarks/mnist_compare.py --model cnn --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T175220Z-final/mnist_compare_cnn
+2026-12-23T18:19:47Z END mnist_compare_cnn: exit code 0
+2026-12-23T18:19:47Z STEP mnist_mlp: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_mlp.py --docs
+2026-12-23T18:19:54Z END mnist_mlp: exit code 0
+2026-12-23T18:19:54Z STEP mnist_cnn: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_cnn.py --docs
+2026-12-23T18:21:10Z END mnist_cnn: exit code 0
+2026-12-23T18:21:10Z STEP linear_regression: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/linear_regression.py --docs
+2026-12-23T18:21:11Z END linear_regression: exit code 0
+2026-12-23T18:21:11Z STEP logistic_regression: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/logistic_regression.py --docs
+2026-12-23T18:21:11Z END logistic_regression: exit code 0
+2026-12-23T18:21:11Z STEP xor: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/xor.py --docs
+2026-12-23T18:21:14Z END xor: exit code 0
+2026-12-23T18:21:14Z STEP multiclass: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/multiclass.py --docs
+2026-12-23T18:21:15Z END multiclass: exit code 0
+2026-12-23T18:21:15Z STEP init_demo: env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/init_demo.py --docs
+2026-12-23T18:21:16Z END init_demo: exit code 0
+2026-12-23T18:21:16Z COMPLETE: benchmarks/results/20261223T175220Z-final

@@ -1,0 +1,21 @@
+MNIST: train (55000, 1, 28, 28), val (5000, 1, 28, 28)
+--- CNN
+epoch 1/5: train_loss 0.1778, val_loss 0.0667, val_accuracy 0.9794 (13.51s)
+epoch 2/5: train_loss 0.0594, val_loss 0.0560, val_accuracy 0.9846 (12.88s)
+epoch 3/5: train_loss 0.0445, val_loss 0.0487, val_accuracy 0.9862 (12.60s)
+epoch 4/5: train_loss 0.0355, val_loss 0.0427, val_accuracy 0.9890 (12.48s)
+epoch 5/5: train_loss 0.0296, val_loss 0.0477, val_accuracy 0.9886 (12.35s)
+--- MLP from mnist_mlp.py, same data, epochs, learning rate and batch size
+epoch 1/5: train_loss 0.2452, val_loss 0.1148, val_accuracy 0.9678 (0.90s)
+epoch 2/5: train_loss 0.1193, val_loss 0.1095, val_accuracy 0.9716 (1.10s)
+epoch 3/5: train_loss 0.0901, val_loss 0.1154, val_accuracy 0.9684 (1.11s)
+epoch 4/5: train_loss 0.0776, val_loss 0.0967, val_accuracy 0.9740 (1.11s)
+epoch 5/5: train_loss 0.0701, val_loss 0.0967, val_accuracy 0.9730 (1.11s)
+model   params  s/epoch  val acc
+  cnn    52138    12.76   0.9886
+  mlp   109386     1.07   0.9730
+CNN test accuracy (evaluated once): 0.9863
+saved /home/jainam-modi/Desktop/Projects/DiffCore/runs/mnist_cnn/20261223T182107Z/model.npz; reloaded model gives identical test logits: True
+wrote runs/mnist_cnn/20261223T182107Z/mnist_cnn_loss.png
+copied to docs/images/mnist_cnn_loss.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/mnist_cnn/20261223T182107Z/record.json
