@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Full DiffCore-vs-torch MNIST comparison (SPEC 6.5, D30): N=3 runs per framework, at 1 thread
-# and at the machine default, raw JSON in benchmarks/results/<UTC timestamp>/.
+# Full DiffCore-vs-torch MNIST comparison (SPEC 6.5, D30): N=3 runs per framework (seeds
+# 0, 1 and 2), at 1 thread and at the machine default, raw JSON in benchmarks/results/<UTC stamp>/.
 #
 # Usage: scripts/run_mnist_comparison.sh [extra mnist_compare.py options, e.g. --quick]
 # Needs the ref and bench extras: pip install -e ".[ref,bench]" (torch, psutil).

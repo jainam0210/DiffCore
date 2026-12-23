@@ -16,6 +16,7 @@ file holds the environment block (CPU, OS, Python, NumPy, torch, BLAS from
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 import platform
@@ -37,7 +38,19 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "benchmarks" / "results"
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 WARMUP = 5  # D30: five warm-up runs before timing
+MIN_REPEAT_S = 0.05  # one timeit repeat lasts at least this long ...
+MAX_CALLS = 1_000_000  # ... unless it already makes this many calls
 RSS_INTERVAL_S = 0.001  # pause between two RSS samples of the external monitor
+
+
+def timing_constants() -> dict[str, float]:
+    """Every constant above that affects a measurement, for the manifest of a final run."""
+    return {
+        "WARMUP": WARMUP,
+        "MIN_REPEAT_S": MIN_REPEAT_S,
+        "MAX_CALLS": MAX_CALLS,
+        "RSS_INTERVAL_S": RSS_INTERVAL_S,
+    }
 
 
 # --------------------------------------------------------------------------- command line
@@ -133,6 +146,18 @@ def _ensure_thread_env(mode: str) -> None:
     os.execve(sys.executable, [sys.executable, *sys.argv], wanted)
 
 
+def openblas_threads() -> int | None:
+    """The thread count OpenBLAS uses in this process, asked from the library NumPy bundles.
+    None when NumPy was built with another BLAS."""
+    libs = Path(np.__file__).resolve().parent.parent / "numpy.libs"
+    for path in libs.glob("*openblas*"):
+        lib = ctypes.CDLL(str(path))
+        for name in ("scipy_openblas_get_num_threads64_", "openblas_get_num_threads64_"):
+            if hasattr(lib, name):
+                return int(getattr(lib, name)())
+    return None
+
+
 def optional_torch() -> Any | None:
     """``torch`` if installed (the ``ref`` extra), else None. Benchmarks may use torch (rule 3)."""
     try:
@@ -168,6 +193,7 @@ def environment() -> dict[str, Any]:
         "threads": {
             "env": {v: os.environ.get(v) for v in THREAD_VARS},
             "torch_num_threads": None if torch is None else torch.get_num_threads(),
+            "openblas_num_threads": openblas_threads(),
         },
         "git": _git(),
     }
@@ -211,7 +237,7 @@ def _git() -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- timing
-def time_call(fn: Callable[[], Any], repeat: int, min_time: float = 0.05) -> dict[str, Any]:
+def time_call(fn: Callable[[], Any], repeat: int, min_time: float = MIN_REPEAT_S) -> dict[str, Any]:
     """D30 microbenchmark: ``WARMUP`` warm-up calls, then ``timeit`` with ``repeat`` repeats of
     ``number`` calls each (``number`` chosen so one repeat takes at least ``min_time`` s).
     Returns seconds per call: median, first and third quartile, IQR, and the raw repeats."""
@@ -221,7 +247,7 @@ def time_call(fn: Callable[[], Any], repeat: int, min_time: float = 0.05) -> dic
     number = 1
     while True:
         elapsed = timer.timeit(number)
-        if elapsed >= min_time or number >= 1_000_000:
+        if elapsed >= min_time or number >= MAX_CALLS:
             break
         number *= 10 if elapsed < min_time / 10 else 2
     per_call = [t / number for t in timer.repeat(repeat=repeat, number=number)]

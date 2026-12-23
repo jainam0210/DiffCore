@@ -8,10 +8,13 @@ epochs, at the learning rate and batch size its example's sweep chose:
 
 Both models write the same file name, so give each its own ``--out``. What is held equal:
 
+* **same seed**: run ``i`` uses seed ``--seed + i`` (0, 1, 2 by default) in both frameworks and
+  both modes, for the initial weights and the batch order. The spread over the runs is therefore
+  a spread over seeds, and frameworks are compared seed by seed;
 * **same initial weights**: DiffCore initialises the model under ``dc.manual_seed(seed)``; the
   torch model loads a copy of that state dict. Each worker hashes and counts the parameters of
-  the model it is about to train, just before the first update, and the run fails if any two
-  workers differ;
+  the model it is about to train, just before the first update. The comparison fails if any two
+  workers of one run differ, or if two runs have the same weights or batch order;
 * **same batch order**: both iterate the index batches of one seeded DiffCore ``DataLoader``
   (the SHA-256 of the full order is recorded per run so the two can be compared);
 * **same data**: the first 55,000 training images (D33) and the 10,000 test images.
@@ -63,6 +66,7 @@ from _bench import (
     main,
     monitor_rss,
     monitored_window,
+    openblas_threads,
     optional_torch,
     process_lifetime_peak_rss,
     summarize,
@@ -160,6 +164,16 @@ def train(
     return epoch_times, epoch_loss
 
 
+def thread_counts(framework: str) -> dict[str, int | None]:
+    """The thread counts this worker runs with. A DiffCore worker never imports torch, so its
+    torch count is None; the environment block of the driver has the count torch would use."""
+    torch = optional_torch() if framework == "torch" else None
+    return {
+        "openblas_num_threads": openblas_threads(),
+        "torch_num_threads": None if torch is None else torch.get_num_threads(),
+    }
+
+
 def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[str, Any]:
     """One run. ``args.mode == 'memory'`` needs ``monitor``, the pipe to :func:`monitor_rss`."""
     data = load_data(args)
@@ -175,6 +189,7 @@ def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[
         "framework": args.framework,
         "mode": args.mode,
         "run_index": args.run_index,
+        "seed": args.seed,
         "epochs": args.epochs,
         "train_samples": len(x_train),
         "batch_order_sha256": hashlib.sha256(
@@ -190,6 +205,7 @@ def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[
         x_test, y_test = data["test"]
         accuracy = float(np.mean(trainee.evaluate(x_test).argmax(axis=1) == y_test))
         return row | {
+            "threads": thread_counts(args.framework),
             "epoch_time_s": epoch_times,
             "total_train_time_s": float(sum(epoch_times)),
             "train_loss": epoch_loss,
@@ -208,6 +224,7 @@ def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[
         traced_peak = tracemalloc.get_traced_memory()[1]
         tracemalloc.stop()
     return row | {
+        "threads": thread_counts(args.framework),  # read last, so that no measurement sees it
         "process_lifetime_peak_rss_bytes": lifetime_peak,
         "process_lifetime_peak_rss_source": source,
         "tracemalloc_peak_bytes_20_steps": traced_peak,
@@ -299,7 +316,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", choices=MODELS, default="mlp", help="which example's model")
     parser.add_argument("--runs", type=int, default=None, help="N (default 3; 1 with --quick)")
     parser.add_argument("--epochs", type=int, default=None, help="default 5; 1 with --quick")
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=0, help="seed of run 0; run i uses seed + i")
     parser.add_argument("--train-subset", type=int, default=None, help="default all; --quick 5000")
     parser.add_argument(
         "--root",
@@ -340,11 +357,20 @@ def spawn_worker(framework: str, mode: str, run_index: int, passthrough: list[st
 
 
 def check_identical(row: dict[str, Any], reference: dict[str, Any]) -> None:
-    """Raise unless ``row`` started from the same parameters and batch order as ``reference``."""
-    for key in ("initial_parameters_sha256", "params", "batch_order_sha256"):
+    """Raise unless ``row`` used the same seed, initial parameters and batch order as
+    ``reference``, the first worker of the same run."""
+    for key in ("seed", "initial_parameters_sha256", "params", "batch_order_sha256"):
         if row[key] != reference[key]:
             a, b = (f"{r['framework']} {r['mode']} run {r['run_index']}" for r in (reference, row))
             raise RuntimeError(f"{key} differs: {a} has {reference[key]}, {b} has {row[key]}")
+
+
+def check_seeds_differ(references: list[dict[str, Any]]) -> None:
+    """Raise if two runs share their initial parameters or batch order: the seed had no effect,
+    and the spread over the runs would not be a spread over seeds."""
+    for key in ("initial_parameters_sha256", "batch_order_sha256"):
+        if len({r[key] for r in references}) != len(references):
+            raise RuntimeError(f"two runs with different seeds have the same {key}")
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -356,7 +382,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     epochs = args.epochs or (1 if args.quick else 5)
     subset = args.train_subset or (5000 if args.quick else None)
     load_data(args)  # download (if needed) before any timed worker starts
-    passthrough = ["--epochs", str(epochs), "--seed", str(args.seed), "--threads", args.threads]
+    seeds = [args.seed + i for i in range(runs)]
+    passthrough = ["--epochs", str(epochs), "--threads", args.threads]
     passthrough += ["--model", args.model]
     if subset is not None:
         passthrough += ["--train-subset", str(subset)]
@@ -366,13 +393,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         passthrough.append("--synthetic")
 
     rows: list[dict[str, Any]] = []
+    references: dict[int, dict[str, Any]] = {}  # the first worker of each run
     for mode in MODES:
-        for i in range(runs):
+        for i, seed in enumerate(seeds):
             for framework in FRAMEWORKS:
-                row = spawn_worker(framework, mode, i, passthrough)
+                row = spawn_worker(framework, mode, i, [*passthrough, "--seed", str(seed)])
                 rows.append(row)
-                check_identical(row, rows[0])
-                print(f"{mode} run {i} {framework:>8}: {_describe(row)}", flush=True)
+                check_identical(row, references.setdefault(i, row))
+                print(f"{mode} run {i} (seed {seed}) {framework:>8}: {_describe(row)}", flush=True)
+        check_seeds_differ(list(references.values()))
     summary: dict[str, Any] = {}
     for framework in FRAMEWORKS:
         timing, memory = (
@@ -394,12 +423,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "model": args.model,
         "runs": runs,
+        "seeds": seeds,
         "epochs": epochs,
         "train_subset": subset,
         "lr": LR[args.model],
         "batch_size": BATCH[args.model],
         "data": "synthetic" if args.synthetic else "MNIST",
-        "identical_batch_order_and_init": True,  # check_identical raised otherwise
+        # within each run, between the frameworks and modes; check_identical raised otherwise
+        "identical_batch_order_and_init": True,
         "summary": summary,
         "timing_runs": [r for r in rows if r["mode"] == "timing"],
         "memory_runs": [r for r in rows if r["mode"] == "memory"],

@@ -32,7 +32,6 @@ table of a report instead.
 from __future__ import annotations
 
 import argparse
-import ctypes
 import json
 import os
 import random
@@ -58,7 +57,13 @@ sys.path[:0] = [str(ROOT / "benchmarks"), str(ROOT / "examples")]
 
 import mnist_cnn  # noqa: E402
 import mnist_mlp  # noqa: E402
-from _bench import THREAD_VARS, environment, monitor_rss, monitored_window  # noqa: E402
+from _bench import (  # noqa: E402
+    THREAD_VARS,
+    environment,
+    monitor_rss,
+    monitored_window,
+    openblas_threads,
+)
 
 import diffcore as dc  # noqa: E402
 from diffcore import nn, optim  # noqa: E402
@@ -86,17 +91,6 @@ def configurations() -> list[dict[str, str]]:
 
 
 # --------------------------------------------------------------------------- worker
-def openblas_threads() -> int | None:
-    """The thread count OpenBLAS chose, asked from the library NumPy bundles."""
-    libs = Path(np.__file__).resolve().parent.parent / "numpy.libs"
-    for path in libs.glob("*openblas*"):
-        lib = ctypes.CDLL(str(path))
-        for name in ("scipy_openblas_get_num_threads64_", "openblas_get_num_threads64_"):
-            if hasattr(lib, name):
-                return int(getattr(lib, name)())
-    return None
-
-
 @contextmanager
 def timed_blas(calls: dict[str, list[float]]) -> Iterator[None]:
     """Record the duration of every ``np.matmul`` and ``tensordot`` -> ``dot`` call by shape."""

@@ -78,6 +78,20 @@ def test_main_writes_raw_json_with_environment(bench: ModuleType, tmp_path: Path
     for key in ("cpu", "os", "python", "numpy", "diffcore", "torch", "blas", "threads", "git"):
         assert key in env
     assert env["threads"]["env"] == dict.fromkeys(bench.THREAD_VARS, "1")
+    assert {"torch_num_threads", "openblas_num_threads"} <= set(env["threads"])
+
+
+@pytest.mark.parametrize("threads", ["1", "2"])
+def test_openblas_threads_follow_the_environment(bench: ModuleType, threads: str) -> None:
+    if bench.openblas_threads() is None:
+        pytest.skip("NumPy does not bundle OpenBLAS")
+    if threads == "2" and (os.cpu_count() or 1) < 2:
+        pytest.skip("needs 2 CPUs")
+    env = {**os.environ, **dict.fromkeys(bench.THREAD_VARS, threads)}
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "benchmarks"), str(ROOT / "src")])
+    code = "import _bench; print(_bench.openblas_threads())"
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert done.stdout.strip() == threads, done.stderr
 
 
 def test_new_results_dir_marks_quick_runs(bench: ModuleType) -> None:
@@ -367,9 +381,10 @@ def _driver_args(**changes: Any) -> argparse.Namespace:
     return argparse.Namespace(**(args | changes))
 
 
-def _fake_row(framework: str, mode: str, run_index: int) -> dict[str, Any]:
-    row = {"framework": framework, "mode": mode, "run_index": run_index, "params": 5}
-    row |= {"initial_parameters_sha256": "a", "batch_order_sha256": "b"}
+def _fake_row(framework: str, mode: str, run_index: int, passthrough: list[str]) -> dict[str, Any]:
+    seed = int(passthrough[passthrough.index("--seed") + 1])
+    row = {"framework": framework, "mode": mode, "run_index": run_index, "params": 5, "seed": seed}
+    row |= {"initial_parameters_sha256": f"a{seed}", "batch_order_sha256": f"b{seed}"}
     if mode == "timing":
         return row | {
             "epoch_time_s": [1.0],
@@ -395,12 +410,43 @@ def mnist_driver(bench: ModuleType, monkeypatch: pytest.MonkeyPatch) -> ModuleTy
     return mnist_compare
 
 
+def test_mnist_driver_gives_run_i_seed_i(mnist_driver: ModuleType, monkeypatch) -> None:
+    """In both modes, for both frameworks, from ``--seed`` upwards."""
+    monkeypatch.setattr(mnist_driver, "spawn_worker", _fake_row)
+    for first in (0, 7):
+        result = mnist_driver.run(_driver_args(runs=3, seed=first))
+        assert result["seeds"] == [first, first + 1, first + 2]
+        for rows in (result["timing_runs"], result["memory_runs"]):
+            used = [(r["run_index"], r["framework"], r["seed"]) for r in rows]
+            expected = [(i, f, first + i) for i in range(3) for f in ("diffcore", "torch")]
+            assert used == expected
+
+
+@pytest.mark.parametrize("key", ["initial_parameters_sha256", "batch_order_sha256"])
+def test_mnist_driver_fails_when_the_seed_has_no_effect(
+    mnist_driver: ModuleType, monkeypatch, key: str
+) -> None:
+    monkeypatch.setattr(mnist_driver, "spawn_worker", lambda *a: _fake_row(*a) | {key: "same"})
+    with pytest.raises(RuntimeError, match=f"different seeds have the same {key}"):
+        mnist_driver.run(_driver_args())
+    mnist_driver.run(_driver_args(runs=1))  # nothing to compare
+
+
+def test_mnist_worker_depends_on_its_seed(bench: ModuleType) -> None:
+    mnist_compare = importlib.import_module("mnist_compare")
+    rows = [mnist_compare.worker(_worker_args("diffcore", seed=seed)) for seed in (0, 1)]
+    assert [r["seed"] for r in rows] == [0, 1]
+    mnist_compare.check_seeds_differ(rows)
+    assert set(rows[0]["threads"]) == {"openblas_num_threads", "torch_num_threads"}
+    assert rows[0]["threads"]["torch_num_threads"] is None  # it never imported torch
+
+
 def test_mnist_driver_separates_timing_and_memory(mnist_driver: ModuleType, monkeypatch) -> None:
     calls = []
 
     def spawn(framework: str, mode: str, run_index: int, passthrough: list[str]) -> dict:
         calls.append((mode, run_index, framework))
-        return _fake_row(framework, mode, run_index)
+        return _fake_row(framework, mode, run_index, passthrough)
 
     monkeypatch.setattr(mnist_driver, "spawn_worker", spawn)
     result = mnist_driver.run(_driver_args())
@@ -420,7 +466,7 @@ def test_mnist_driver_fails_when_workers_differ(
     mnist_driver: ModuleType, monkeypatch, key: str, mode: str
 ) -> None:
     def spawn(framework: str, row_mode: str, run_index: int, passthrough: list[str]) -> dict:
-        row = _fake_row(framework, row_mode, run_index)
+        row = _fake_row(framework, row_mode, run_index, passthrough)
         return row | {key: "other"} if (framework, row_mode) == ("torch", mode) else row
 
     monkeypatch.setattr(mnist_driver, "spawn_worker", spawn)
@@ -459,7 +505,7 @@ def test_mnist_driver_prefetches_from_root_before_any_worker(
 
     def spawn(framework: str, mode: str, run_index: int, passthrough: list[str]) -> dict:
         events.append(passthrough[passthrough.index("--root") + 1])
-        return _fake_row(framework, mode, run_index)
+        return _fake_row(framework, mode, run_index, passthrough)
 
     monkeypatch.setattr(mnist_driver, "load_mnist", load)
     monkeypatch.setattr(mnist_driver, "spawn_worker", spawn)
