@@ -99,8 +99,8 @@ def walk_api() -> dict[str, tuple[str, Any]]:
 API = walk_api()
 
 EXPECTED: dict[str, str] = {
-    "diffcore.Tensor": "(data, dtype=None, requires_grad=False)",
-    "diffcore.Tensor.__init__": "(self, data, dtype=None, requires_grad=False)",
+    "diffcore.Tensor": "(data, dtype=None, requires_grad=False, *, name=None)",
+    "diffcore.Tensor.__init__": "(self, data, dtype=None, requires_grad=False, *, name=None)",
     "diffcore.Tensor.requires_grad": "property",
     "diffcore.Tensor.shape": "property",
     "diffcore.Tensor.ndim": "property",
@@ -152,7 +152,7 @@ EXPECTED: dict[str, str] = {
     "diffcore.Tensor.tanh": "(self)",
     "diffcore.Tensor.softmax": "(self, axis=-1)",
     "diffcore.Tensor.log_softmax": "(self, axis=-1)",
-    "diffcore.tensor": "(data, dtype=None, requires_grad=False)",
+    "diffcore.tensor": "(data, dtype=None, requires_grad=False, *, name=None)",
     "diffcore.zeros": "(*shape, dtype=None, requires_grad=False)",
     "diffcore.ones": "(*shape, dtype=None, requires_grad=False)",
     "diffcore.full": "(shape, fill_value, dtype=None, requires_grad=False)",
@@ -408,8 +408,8 @@ EXPECTED: dict[str, str] = {
     "diffcore.testing.assert_close": "(actual, expected, *, rtol, atol, check_dtype=True)",
     "diffcore.serialization.save": "(state_dict, path, *, kind='module')",
     "diffcore.serialization.load": "(path)",
-    "diffcore.viz.to_dot": "(tensor, show_data=False, show_grad=True, max_elems=6)",
-    "diffcore.viz.render": "(tensor, path, format='svg', show_data=False, show_grad=True, max_elems=6)",
+    "diffcore.viz.to_dot": "(tensor, show_data=None, show_grad=True, max_elems=6, *, names=None)",
+    "diffcore.viz.render": "(tensor, path, format='svg', show_data=None, show_grad=True, max_elems=6, *, names=None)",
     "diffcore.training.History": "(train_loss=<factory>, val_loss=<factory>, metrics=<factory>, epoch_time=<factory>)",
     "diffcore.training.History.__init__": "(self, train_loss=<factory>, val_loss=<factory>, metrics=<factory>, epoch_time=<factory>)",
     "diffcore.training.fit": "(model, train_loader, loss_fn, optimizer, epochs, val_loader=None, metrics=(), scheduler=None, log_every=None)",

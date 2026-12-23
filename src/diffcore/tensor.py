@@ -7,10 +7,11 @@ while grad mode was on, a reference to the graph node that produced it (``._ctx`
 
 from __future__ import annotations
 
+import functools
 import operator
 import warnings
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
 
 import numpy as np
 
@@ -37,6 +38,24 @@ __all__ = [
     "randint",
     "from_numpy",
 ]
+
+_Fn = TypeVar("_Fn", bound=Callable[..., Any])
+
+
+def _axis_not_dim(func: _Fn) -> _Fn:
+    """Decorator for every public function and method with an ``axis`` parameter: passing torch's
+    ``dim=`` raises a ``TypeError`` that names ``axis=`` (D35, D70). The signature is unchanged."""
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if "dim" in kwargs:
+            raise TypeError(
+                f"{func.__name__}() takes axis=, not dim= (DiffCore follows NumPy naming)"
+            )
+        return func(*args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
+
 
 # Canonical supported dtypes, keyed by (kind, itemsize) so that equivalent dtypes such as
 # 'q' and 'l' (both int64 on Linux) map onto one canonical object (D5).
@@ -102,10 +121,12 @@ def _float_dtype(dtype: DTypeLike) -> np.dtype[Any]:
 class Tensor:
     """An n-dimensional array that can record the operations applied to it.
 
-    ``Tensor(data, dtype=None, requires_grad=False)`` copies ``data`` into a new ndarray, exactly
-    like :func:`tensor`. Python floats default to float32 and Python ints to int64; NumPy
-    arrays keep their dtype (D5). Only floating tensors may require grad. ``grad`` is a NumPy
-    array, not a Tensor: unlike PyTorch, higher-order differentiation is not supported (D4).
+    ``Tensor(data, dtype=None, requires_grad=False, *, name=None)`` copies ``data`` into a new
+    ndarray, exactly like :func:`tensor`. Python floats default to float32 and Python ints to
+    int64; NumPy arrays keep their dtype (D5). Only floating tensors may require grad. ``grad``
+    is a NumPy array, not a Tensor: unlike PyTorch, higher-order differentiation is not supported
+    (D4).
+    ``name`` is a free label shown by ``repr`` and ``dc.viz`` (D73); it is not copied to results.
     """
 
     __slots__ = ("data", "_requires_grad", "grad", "_ctx", "name", "_retains_grad", "__weakref__")
@@ -116,11 +137,20 @@ class Tensor:
     _ctx: Function | None
     name: str | None
 
-    def __init__(self, data: Any, dtype: DTypeLike = None, requires_grad: bool = False) -> None:
+    def __init__(
+        self,
+        data: Any,
+        dtype: DTypeLike = None,
+        requires_grad: bool = False,
+        *,
+        name: str | None = None,
+    ) -> None:
+        if name is not None and not isinstance(name, str):
+            raise TypeError(f"name must be a str or None, got {type(name).__name__}")
         self.data = _to_array(data, dtype)
         self.grad = None
         self._ctx = None
-        self.name = None
+        self.name = name
         self._retains_grad = False
         self._requires_grad = False
         self.requires_grad = requires_grad
@@ -327,7 +357,7 @@ class Tensor:
     def _no_inplace(self, symbol: str) -> None:
         if self._requires_grad:
             raise RuntimeError(
-                f"in-place '{symbol}' on a tensor that requires grad is not supported (D13); "
+                f"in-place '{symbol}' on a tensor that requires grad is not supported; "
                 f"write x = x {symbol[:-1]} y instead"
             )
 
@@ -392,38 +422,47 @@ class Tensor:
         """Elementwise minimum with broadcasting; see :func:`diffcore.minimum`."""
         return _ew.minimum(self, other)
 
+    @_axis_not_dim
     def sum(self, axis: Axis = None, keepdims: bool = False) -> Tensor:
         """Sum over ``axis`` (all axes when None); see :func:`diffcore.sum`."""
         return _reduce.sum(self, axis, keepdims)
 
+    @_axis_not_dim
     def mean(self, axis: Axis = None, keepdims: bool = False) -> Tensor:
         """Arithmetic mean over ``axis``; see :func:`diffcore.mean`."""
         return _reduce.mean(self, axis, keepdims)
 
+    @_axis_not_dim
     def max(self, axis: Axis = None, keepdims: bool = False) -> Tensor:
         """Maximum over ``axis`` (torch ``amax``); see :func:`diffcore.max`."""
         return _reduce.max(self, axis, keepdims)
 
+    @_axis_not_dim
     def min(self, axis: Axis = None, keepdims: bool = False) -> Tensor:
         """Minimum over ``axis`` (torch ``amin``); see :func:`diffcore.min`."""
         return _reduce.min(self, axis, keepdims)
 
+    @_axis_not_dim
     def var(self, axis: Axis = None, correction: int = 1, keepdims: bool = False) -> Tensor:
         """Variance with Bessel ``correction``; see :func:`diffcore.var`."""
         return _reduce.var(self, axis, correction, keepdims)
 
+    @_axis_not_dim
     def std(self, axis: Axis = None, correction: int = 1, keepdims: bool = False) -> Tensor:
         """Standard deviation with Bessel ``correction``; see :func:`diffcore.std`."""
         return _reduce.std(self, axis, correction, keepdims)
 
+    @_axis_not_dim
     def logsumexp(self, axis: Axis = None, keepdims: bool = False) -> Tensor:
         """Stable log(sum(exp(x))) over ``axis``; see :func:`diffcore.logsumexp`."""
         return _reduce.logsumexp(self, axis, keepdims)
 
+    @_axis_not_dim
     def argmax(self, axis: int | None = None, keepdims: bool = False) -> Tensor:
         """Index of the maximum (int64, no graph); see :func:`diffcore.argmax`."""
         return _reduce.argmax(self, axis, keepdims)
 
+    @_axis_not_dim
     def argmin(self, axis: int | None = None, keepdims: bool = False) -> Tensor:
         """Index of the minimum (int64, no graph); see :func:`diffcore.argmin`."""
         return _reduce.argmin(self, axis, keepdims)
@@ -456,10 +495,12 @@ class Tensor:
         """Merge dims ``start_dim..end_dim`` into one; see :func:`diffcore.flatten`."""
         return _shape_ops.flatten(self, start_dim, end_dim)
 
+    @_axis_not_dim
     def squeeze(self, axis: Axis = None) -> Tensor:
         """Remove size-1 axes; see :func:`diffcore.squeeze`."""
         return _shape_ops.squeeze(self, axis)
 
+    @_axis_not_dim
     def unsqueeze(self, axis: int) -> Tensor:
         """Insert a size-1 axis at ``axis``; see :func:`diffcore.unsqueeze`."""
         return _shape_ops.unsqueeze(self, axis)
@@ -472,6 +513,7 @@ class Tensor:
         """Broadcast to ``shape``; see :func:`diffcore.broadcast_to`."""
         return _shape_ops.broadcast_to(self, shape)
 
+    @_axis_not_dim
     def split(self, split_size_or_sections: int | list[int], axis: int = 0) -> list[Tensor]:
         """Split into chunks along ``axis`` (torch ``split``); see :func:`diffcore.split`."""
         return _shape_ops.split(self, split_size_or_sections, axis)
@@ -488,24 +530,33 @@ class Tensor:
         """Hyperbolic tangent; see :func:`diffcore.tanh`."""
         return _act.tanh(self)
 
+    @_axis_not_dim
     def softmax(self, axis: int = -1) -> Tensor:
         """Stable softmax along ``axis``; see :func:`diffcore.softmax`."""
         return _act.softmax(self, axis)
 
+    @_axis_not_dim
     def log_softmax(self, axis: int = -1) -> Tensor:
         """Stable log-softmax along ``axis``; see :func:`diffcore.log_softmax`."""
         return _act.log_softmax(self, axis)
 
 
 # --------------------------------------------------------------------- constructors
-def tensor(data: Any, dtype: DTypeLike = None, requires_grad: bool = False) -> Tensor:
+def tensor(
+    data: Any,
+    dtype: DTypeLike = None,
+    requires_grad: bool = False,
+    *,
+    name: str | None = None,
+) -> Tensor:
     """Create a leaf tensor holding a copy of ``data`` (torch ``tensor``).
 
     Python floats default to float32, Python ints to int64 and bools to bool; NumPy arrays and
     scalars keep their dtype (float16 becomes float32 with a warning). ``dtype`` overrides.
     Supported dtypes are float32, float64, int32, int64 and bool; others raise ``TypeError``.
+    ``name`` sets ``Tensor.name``, the label ``dc.viz`` draws (D73).
     """
-    return Tensor(data, dtype=dtype, requires_grad=requires_grad)
+    return Tensor(data, dtype=dtype, requires_grad=requires_grad, name=name)
 
 
 def _leaf(arr: np.ndarray, requires_grad: bool) -> Tensor:

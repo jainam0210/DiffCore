@@ -80,7 +80,7 @@ def test_node_kinds_styles_and_edges() -> None:
     h_id, (label, attrs) = by_label(nodes, "h")
     assert "intermediate (1, 3) float64" in label and "rounded" in attrs
     root_id, (label, attrs) = by_label(nodes, "out")
-    assert root_id == "t0" and "output () float64" in label and "penwidth=2.5" in attrs
+    assert root_id == "t0" and "output scalar float64" in label and "penwidth=2.5" in attrs
     # the constant multiplier (an ndarray operand) appears as an unnamed no-grad input
     consts = [v for v in nodes.values() if v[0].startswith("input (no grad) (3,)")]
     assert len(consts) == 1
@@ -214,6 +214,119 @@ def test_render_reports_dot_failure(tmp_path) -> None:
         viz.render(dc.ones(1), tmp_path / "g.out", format="nosuchformat")
 
 
+# ------------------------------------------------------------------ names (D73)
+def labels(dot: str) -> list[str]:
+    return [label for label, _ in parse(dot)[0].values()]
+
+
+def op_labels(t: dc.Tensor) -> list[str]:
+    return [label for k, (label, _) in parse(viz.to_dot(t))[0].items() if k.startswith("op")]
+
+
+@pytest.mark.parametrize("make", [dc.tensor, dc.Tensor])
+def test_name_argument_sets_the_name_and_the_label(make) -> None:
+    x = make(2.0, requires_grad=True, name="x")
+    y = make(3.0, requires_grad=True, name="y")
+    assert (x.name, y.name) == ("x", "y") and "name='x'" in repr(x)
+    assert make(1.0).name is None
+    z = x * y + x**2
+    assert z.name is None  # names are not propagated to results
+    first_lines = {label.split("\n")[0] for label in labels(viz.to_dot(z))}
+    assert {"x", "y"} <= first_lines
+    with pytest.raises(TypeError):
+        make(1.0, None, False, "x")  # keyword-only
+    with pytest.raises(TypeError, match="name must be a str or None, got int"):
+        make(1.0, name=3)
+
+
+def test_names_mapping_labels_parameters_without_renaming_them(tmp_path, monkeypatch) -> None:
+    model = nn.Sequential(nn.Linear(2, 3), nn.ReLU(), nn.Linear(3, 1))
+    model[0].bias.name = "own name"
+    out = model(dc.ones(1, 2)).sum()
+    names = dict(model.named_parameters())
+    unused = {"unused": dc.ones(1)}
+    dot = viz.to_dot(out, names=names | unused)
+    found = [label.split("\n")[0] for label in labels(dot) if "parameter" in label]
+    assert sorted(found) == ["0.bias", "0.weight", "2.bias", "2.weight"]  # names= wins
+    assert "unused" not in dot and "own name" not in dot
+    assert model[0].weight.name is None and model[0].bias.name == "own name"
+    assert "own name" in viz.to_dot(out)
+    monkeypatch.setattr(viz.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match="not found"):
+        viz.render(out, tmp_path / "g.svg", names=names | unused)
+    assert (tmp_path / "g.dot").read_text(encoding="utf-8") == dot
+
+
+def test_names_mapping_first_name_wins_and_is_validated() -> None:
+    x = dc.ones(1, requires_grad=True)
+    assert labels(viz.to_dot(x, names={"a": x, "b": x}))[0].startswith("a\n")
+    model = nn.Linear(1, 1)
+    for bad in (model.named_parameters(), {x: "x"}, {"x": np.ones(1)}, ["x"]):
+        with pytest.raises(TypeError, match=r"names=dict\(model.named_parameters\(\)\)"):
+            viz.to_dot(x, names=bad)
+
+
+# ------------------------------------------------------------------ labels (D74)
+@pytest.mark.parametrize(
+    ("fn", "expected"),
+    [
+        (lambda x: x**2, "Pow (^2)"),
+        (lambda x: x**3, "Pow (^3)"),
+        (lambda x: x**-0.5, "Pow (^(-0.5))"),
+        (lambda x: 2**x, "Pow (2^…)"),
+        (lambda x: x * 0.5, "Mul (×0.5)"),
+        (lambda x: 0.5 * x, "Mul (×0.5)"),
+        (lambda x: x + 1, "Add (+1)"),
+        (lambda x: 1 + x, "Add (+1)"),
+        (lambda x: x + (-1), "Add (+(-1))"),
+        (lambda x: x - 1, "Sub (−1)"),
+        (lambda x: 1 - x, "Sub (1−…)"),
+        (lambda x: x / 3, "Div (÷3)"),
+        (lambda x: 1 / x, "Div (1÷…)"),
+        (lambda x: x * np.float32(0.1), "Mul (×0.1)"),
+        (lambda x: x * np.float64(1 / 3), "Mul (×0.333333)"),
+        (lambda x: dc.maximum(x, 0.0), "Maximum (0)"),
+        (lambda x: dc.where(x > 0, x, 0.0), "Where (false: 0)"),
+        (lambda x: dc.where(x > 0, 0.0, x), "Where (true: 0)"),
+        (lambda x: x * x, "Mul"),
+        (lambda x: x * dc.tensor(2.0), "Mul"),  # a 0-d tensor is a node, not a scalar operand
+        (lambda x: dc.exp(x), "Exp"),
+    ],
+)
+def test_op_labels_show_scalar_operands(fn, expected: str) -> None:
+    y = fn(dc.tensor([1.0, 2.0], requires_grad=True))
+    assert op_labels(y) == [expected]
+    y.backward(np.ones(2, np.float32))
+    assert op_labels(y) == [expected]  # the operand survives graph freeing
+
+
+def test_0d_tensors_are_labelled_scalar() -> None:
+    x = dc.tensor(2.0, requires_grad=True)
+    dot = viz.to_dot((x * nn.Parameter(3.0) * np.array(1.0, np.float32)).exp())
+    kinds = [label.split("\n")[0] for label in labels(dot) if "float32" in label]
+    assert len(kinds) == 6 and all(kind.endswith(" scalar float32") for kind in kinds)
+    assert "()" not in dot
+    assert "(1,)" in viz.to_dot(dc.ones(1))  # one element, but not 0-d
+
+
+# ------------------------------------------------------------------ show_data (D75)
+def test_show_data_defaults_to_small_tensors_only() -> None:
+    small, big = dc.ones(6, requires_grad=True, dtype=dc.float64), dc.ones(7)
+    out = small.sum() * big
+
+    def shown(**kwargs) -> dict[str, bool]:
+        texts = labels(viz.to_dot(out, **kwargs))
+        return {s: any(s in t and "\ndata " in t for t in texts) for s in ("(6,)", "(7,)")}
+
+    assert shown() == {"(6,)": True, "(7,)": False}
+    assert shown(show_data=None) == shown()
+    assert shown(max_elems=5) == {"(6,)": False, "(7,)": False}
+    assert shown(max_elems=7) == {"(6,)": True, "(7,)": True}
+    assert shown(show_data=True) == {"(6,)": True, "(7,)": True}
+    assert shown(show_data=False) == {"(6,)": False, "(7,)": False}
+    assert "data [1, 1, 1, 1, 1, 1, ...]" in viz.to_dot(big, show_data=True)
+
+
 # ------------------------------------------------------------------ example graphs (SPEC 3.6)
 def load_script():
     spec = importlib.util.spec_from_file_location(
@@ -226,9 +339,10 @@ def load_script():
 
 def test_example_scalar_graph() -> None:
     script = load_script()
-    z = script.scalar_graph()
+    z, _ = script.scalar_graph()
     nodes, edges = parse(viz.to_dot(z, show_data=True))
-    assert sorted(v[0] for k, v in nodes.items() if k.startswith("op")) == ["Add", "Mul", "Pow"]
+    ops = sorted(v[0] for k, v in nodes.items() if k.startswith("op"))
+    assert ops == ["Add", "Mul", "Pow (^2)"]
     x_label = by_label(nodes, "x")[1][0]
     assert "data 2" in x_label and "grad 7" in x_label and "grad sums 2 paths" in x_label
     assert "grad 2" in by_label(nodes, "y")[1][0]
@@ -237,7 +351,8 @@ def test_example_scalar_graph() -> None:
 
 def test_example_mlp_graph() -> None:
     script = load_script()
-    nodes, _ = parse(viz.to_dot(script.mlp_graph()))
+    loss, names = script.mlp_graph()
+    nodes, _ = parse(viz.to_dot(loss, names=names))
     params = sorted(v[0].split("\n")[0] for v in nodes.values() if "parameter" in v[0])
     assert params == ["0.bias", "0.weight", "2.bias", "2.weight"]
     ops = [v[0] for k, v in nodes.items() if k.startswith("op")]
@@ -247,7 +362,8 @@ def test_example_mlp_graph() -> None:
 
 def test_example_shared_graph_marks_merges() -> None:
     script = load_script()
-    nodes, _ = parse(viz.to_dot(script.shared_graph()))
+    loss, names = script.shared_graph()
+    nodes, _ = parse(viz.to_dot(loss, names=names))
     merged = sorted(v[0].split("\n")[0] for v in nodes.values() if "grad sums 2 paths" in v[0])
     assert merged == ["h1", "shared.bias", "shared.weight"]
 
@@ -255,9 +371,9 @@ def test_example_shared_graph_marks_merges() -> None:
 @pytest.mark.parametrize(
     ("name", "words"),
     [
-        ("scalar_expression", ["x * y", "x ** 2", "grad 7", "grad sums 2 paths"]),
-        ("mlp_cross_entropy", ["CrossEntropy", "0.weight", "2.bias", "loss"]),
-        ("shared_branching", ["shared.weight", "h1 + h2 (skip)", "grad sums 2 paths"]),
+        ("scalar_expression", ["x * y", "x ** 2", "Pow (^2)", "input scalar", "data 2", "grad 7"]),
+        ("mlp_cross_entropy", ["CrossEntropy", "0.weight", "2.bias", "loss", "output scalar"]),
+        ("shared_branching", ["shared.weight", "h1 + h2 (skip)", "grad sums 2 paths", "Pow (^2)"]),
     ],
 )
 def test_committed_example_svgs(name: str, words: list[str]) -> None:
@@ -269,3 +385,4 @@ def test_committed_example_svgs(name: str, words: list[str]) -> None:
     texts = " ".join(t.text or "" for t in root.iter() if t.tag.endswith("text"))
     for word in words:
         assert word in texts, (name, word)
+    assert "()" not in texts  # 0-d shapes read "scalar" (D74)
