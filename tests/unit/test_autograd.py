@@ -245,6 +245,27 @@ def test_reusing_freed_subgraph_raises() -> None:
         (h * 3).backward()
 
 
+@pytest.mark.parametrize("freed_first", [True, False])
+@pytest.mark.parametrize("retain_root", [True, False])
+def test_graph_with_a_freed_node_is_rejected_before_any_change(
+    freed_first: bool, retain_root: bool
+) -> None:
+    """REVIEW R7: whichever operand holds the freed node, nothing is accumulated or freed (D83)."""
+    x, p = f64(3.0), f64(2.0)
+    old = x * x
+    old.backward()
+    fresh = p * 4
+    out = old + fresh if freed_first else fresh + old
+    if retain_root:
+        out.retain_grad()
+    with pytest.raises(RuntimeError, match="retain_graph=True"):
+        out.backward()
+    assert p.grad is None and out.grad is None and x.grad == 6.0
+    assert not fresh._ctx.freed and not out._ctx.freed
+    fresh.backward()
+    assert p.grad == 4.0
+
+
 def test_freed_graph_keeps_parent_links() -> None:
     x = f64(2.0)
     y = x * x
@@ -359,6 +380,70 @@ def test_grad_mode_is_thread_local() -> None:
         t.start()
         t.join()
     assert seen == [True]
+
+
+def test_one_guard_used_by_overlapping_threads_restores_each_mode() -> None:
+    """REVIEW R8: A enters (enabled), B enters from its own disabled block, A leaves, B leaves."""
+    guard = dc.no_grad()
+    a_in, b_in, a_out = threading.Event(), threading.Event(), threading.Event()
+    seen: dict[str, bool] = {}
+
+    def a() -> None:
+        with guard:
+            a_in.set()
+            assert b_in.wait(5)
+        seen["a"] = dc.is_grad_enabled()
+        a_out.set()
+
+    def b() -> None:
+        assert a_in.wait(5)
+        with dc.no_grad():
+            with guard:
+                b_in.set()
+                assert a_out.wait(5)
+            seen["b"] = dc.is_grad_enabled()
+
+    threads = [threading.Thread(target=a), threading.Thread(target=b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert seen == {"a": True, "b": False}
+
+
+@pytest.mark.parametrize("make", [dc.no_grad, lambda: dc.set_grad_enabled(False)])
+def test_one_guard_can_be_reused_and_nested(make) -> None:  # type: ignore[no-untyped-def]
+    guard = make()
+    try:
+        for _ in range(2):
+            with guard:
+                with dc.enable_grad(), guard:
+                    assert not dc.is_grad_enabled()
+                assert not dc.is_grad_enabled()
+            assert dc.is_grad_enabled()
+    finally:
+        dc.set_grad_enabled(True)
+
+
+def test_set_grad_enabled_object_entered_in_another_thread() -> None:
+    guard = dc.set_grad_enabled(False)
+    seen = []
+
+    def worker() -> None:
+        with guard:
+            seen.append(dc.is_grad_enabled())
+        seen.append(dc.is_grad_enabled())
+
+    try:
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join(10)
+        with guard:
+            seen.append(dc.is_grad_enabled())
+        seen.append(dc.is_grad_enabled())
+    finally:
+        dc.set_grad_enabled(True)
+    assert seen == [False, True, False, True]
 
 
 # ------------------------------------------------------------------ deep graphs and memory

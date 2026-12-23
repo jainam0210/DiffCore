@@ -66,6 +66,7 @@ _CANONICAL: dict[tuple[str, int], np.dtype[Any]] = {
     ("i", 8): np.dtype(np.int64),
     ("b", 1): np.dtype(np.bool_),
 }
+_SUPPORTED = frozenset(_CANONICAL.values())
 _SUPPORTED_NAMES = "float32, float64, int32, int64, bool"
 
 
@@ -81,28 +82,56 @@ def _canonical_dtype(dtype: Any) -> np.dtype[Any]:
 def _check_array(arr: np.ndarray) -> np.ndarray:
     """Validate an array's dtype: float16 becomes float32 with a warning, other unsupported
     dtypes raise. Returns ``arr`` itself (no copy) when its dtype is already canonical."""
+    if arr.dtype in _SUPPORTED:  # non-native byte orders are not equal to the native dtypes
+        return arr
     if arr.dtype == np.float16:
         warnings.warn("float16 is not supported; converting to float32", stacklevel=3)
         return arr.astype(np.float32)
-    canonical = _canonical_dtype(arr.dtype)
-    return arr if arr.dtype == canonical and arr.dtype.isnative else arr.astype(canonical)
+    return arr.astype(_canonical_dtype(arr.dtype))
+
+
+def _int_cast(arr: np.ndarray, dtype: DTypeLike) -> np.ndarray:
+    """``arr`` (integers) as a fresh array of integer ``dtype``. Raises ``OverflowError`` when a
+    value does not fit, where ``astype`` would wrap a large id into a negative one (D86)."""
+    dt = np.dtype(dtype)
+    if arr.size:
+        info = np.iinfo(dt)
+        low, high = int(arr.min()), int(arr.max())
+        if low < info.min or high > info.max:
+            bad = high if high > info.max else low
+            raise OverflowError(f"integer {bad} does not fit in {dt} ({info.min} to {info.max})")
+    return arr.astype(dt)
+
+
+def _is_int_data(data: Any) -> bool:
+    """Whether nested Python data holds only integers."""
+    return all(
+        isinstance(v, int | np.integer) and not isinstance(v, bool)
+        for v in np.array(data, dtype=object).flat
+    )
 
 
 def _to_array(data: Any, dtype: DTypeLike) -> np.ndarray:
-    """Convert constructor input to a fresh ndarray following the D5 dtype rules."""
+    """Convert constructor input to a fresh ndarray following the D5 dtype rules. Integers that do
+    not fit the resulting integer dtype raise ``OverflowError`` (D86)."""
     if dtype is not None:
         dtype = _canonical_dtype(dtype)
     if isinstance(data, Tensor):
         data = data.data
     if isinstance(data, np.ndarray | np.generic):
+        if dtype is not None and dtype.kind == "i" and data.dtype.kind in "iu":
+            return _int_cast(np.asarray(data), dtype)
         return _check_array(np.array(data, dtype=dtype, copy=True))
     if dtype is not None:
-        return np.array(data, dtype=dtype)
+        return np.array(data, dtype=dtype)  # NumPy raises OverflowError for Python ints
     arr = np.array(data)
     if arr.dtype.kind == "f":  # Python floats default to float32 (torch default)
+        # NumPy turns a list mixing ints >= 2**63 with negative ones into floats
+        if arr.size and np.max(np.abs(arr)) >= 2.0**63 and _is_int_data(data):
+            raise OverflowError("integers in the data do not fit in int64")
         arr = arr.astype(np.float32)
     elif arr.dtype.kind in "iu":  # Python ints become int64
-        arr = arr.astype(np.int64)
+        arr = _int_cast(arr, np.int64)
     return _check_array(arr)
 
 
@@ -118,6 +147,15 @@ def _float_dtype(dtype: DTypeLike) -> np.dtype[Any]:
     return dt
 
 
+class _VersionCounter:
+    """Counts the writes to one piece of storage. Tensors that share memory share one counter."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: int = 0) -> None:
+        self.value = value
+
+
 class Tensor:
     """An n-dimensional array that can record the operations applied to it.
 
@@ -129,10 +167,20 @@ class Tensor:
     ``name`` is a free label shown by ``repr`` and ``dc.viz`` (D73); it is not copied to results.
     """
 
-    __slots__ = ("data", "_requires_grad", "grad", "_ctx", "name", "_retains_grad", "__weakref__")
+    __slots__ = (
+        "_data",
+        "_counter",
+        "_requires_grad",
+        "grad",
+        "_ctx",
+        "name",
+        "_retains_grad",
+        "__weakref__",
+    )
     __array_priority__ = 1000  # ndarray (op) Tensor dispatches to the Tensor's reflected method
 
-    data: np.ndarray
+    _data: np.ndarray
+    _counter: _VersionCounter
     grad: np.ndarray | None
     _ctx: Function | None
     name: str | None
@@ -147,7 +195,8 @@ class Tensor:
     ) -> None:
         if name is not None and not isinstance(name, str):
             raise TypeError(f"name must be a str or None, got {type(name).__name__}")
-        self.data = _to_array(data, dtype)
+        self._data = _to_array(data, dtype)
+        self._counter = _VersionCounter()
         self.grad = None
         self._ctx = None
         self.name = name
@@ -157,11 +206,17 @@ class Tensor:
 
     @classmethod
     def _make(
-        cls, data: np.ndarray, requires_grad: bool = False, ctx: Function | None = None
+        cls,
+        data: np.ndarray,
+        requires_grad: bool = False,
+        ctx: Function | None = None,
+        counter: _VersionCounter | None = None,
     ) -> Tensor:
-        """Internal constructor: wrap ``data`` without copying or validation."""
+        """Internal constructor: wrap ``data`` without copying or validation. ``counter`` is the
+        version counter of the tensor whose memory ``data`` shares, if any."""
         t = object.__new__(Tensor)
-        t.data = data
+        t._data = data
+        t._counter = _VersionCounter() if counter is None else counter
         t.grad = None
         t._ctx = ctx
         t.name = None
@@ -170,6 +225,36 @@ class Tensor:
         return t
 
     # ----------------------------------------------------------------- attributes
+    @property
+    def data(self) -> np.ndarray:
+        """The ndarray holding the values. Assigning to it (``t.data = arr`` or
+        ``t.data -= step``) writes outside the graph and bumps the tensor's version, so a graph
+        that saved the old values refuses to run backward (D81). Writing through the array itself
+        (``t.data[0] = 1``) cannot be seen: do it only when no recorded graph still needs ``t``.
+        """
+        return self._data
+
+    @data.setter
+    def data(self, value: np.ndarray) -> None:
+        if isinstance(value, Tensor):
+            raise TypeError("Tensor.data must be an ndarray, got a Tensor; assign its .data")
+        value = _check_array(np.asarray(value))
+        if value is self._data or np.may_share_memory(value, self._data):
+            self._counter.value += 1  # an in-place write: every tensor on this storage changed
+        else:  # new storage: tensors that shared the old one keep their counter
+            self._counter = _VersionCounter(self._counter.value + 1)
+        self._data = value
+
+    @property
+    def _version(self) -> int:
+        """How many framework writes this tensor's storage has seen (torch ``_version``)."""
+        return self._counter.value
+
+    def _bump_version(self) -> None:
+        """Report an in-place write made through the raw array, as in ``t.data[...] = x``. Every
+        framework function that writes that way must call this (D81)."""
+        self._counter.value += 1
+
     @property
     def requires_grad(self) -> bool:
         """Whether gradients flow to this tensor. Settable on leaves; floating dtypes only."""
@@ -234,7 +319,7 @@ class Tensor:
 
     def detach(self) -> Tensor:
         """Return a new leaf that shares ``data`` and records no graph (torch ``detach``)."""
-        return Tensor._make(self.data)
+        return Tensor._make(self._data, counter=self._counter)
 
     def clone(self) -> Tensor:
         """Return a differentiable copy: new data, gradient flows back unchanged (torch)."""
@@ -694,8 +779,9 @@ def randint(
 def from_numpy(array: np.ndarray) -> Tensor:
     """Wrap ``array`` without copying: the tensor and the array share memory (torch).
 
-    Arrays of unsupported dtype raise ``TypeError``; float16 is converted to float32 (a copy, so
-    memory is then not shared) with a warning.
+    Writes to ``array`` are invisible to the version check of ``backward`` (D81): do not change it
+    between a forward pass and its backward. Arrays of unsupported dtype raise ``TypeError``;
+    float16 is converted to float32 (a copy, so memory is then not shared) with a warning.
     """
     if not isinstance(array, np.ndarray):
         raise TypeError(f"from_numpy expects an np.ndarray, got {type(array).__name__}")
