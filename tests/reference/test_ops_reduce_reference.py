@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import diffcore as dc
+from diffcore.testing import FLOAT32_TOL, assert_close
 
 torch = pytest.importorskip("torch")
 
@@ -104,7 +105,20 @@ def test_logsumexp_infinite_slices(dtype: type, compare) -> None:
 
 def test_logsumexp_large_logits(dtype: type, compare) -> None:
     x = np.array([[1e4, 0.0, -1e4], [-1e4, -1e4, -1e4], [1e4, 1e4, 1e4]])
-    compare(lambda a: dc.logsumexp(a, 1), lambda a: torch.logsumexp(a, 1), [x], dtype)
+    if dtype == np.float64:
+        compare(lambda a: dc.logsumexp(a, 1), lambda a: torch.logsumexp(a, 1), [x], dtype)
+        return
+    # D85, a deliberate difference: torch's float32 gradient exp(x - out) is off by 2e-5 relative
+    # at this offset, because out has rounded part of log(3) away. The value is still compared
+    # with torch float32, and the gradient with torch float64 at the float32 tolerance.
+    a = dc.tensor(x.astype(dtype), requires_grad=True)
+    t = torch.tensor(x, requires_grad=True)
+    g = np.array([0.5, -1.25, 2.0])
+    out = dc.logsumexp(a, 1)
+    assert_close(out, torch.logsumexp(t.detach().float(), 1), **FLOAT32_TOL)
+    out.backward(g)
+    torch.logsumexp(t, 1).backward(torch.from_numpy(g))
+    assert_close(a.grad, t.grad, **FLOAT32_TOL, check_dtype=False)
 
 
 ARG_INPUTS = {

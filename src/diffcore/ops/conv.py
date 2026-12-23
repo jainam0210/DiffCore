@@ -153,22 +153,27 @@ class Conv2d(Function):
         return np.ascontiguousarray(out)
 
     @staticmethod
+    def _input_gradient(ctx: Context, w: np.ndarray, g: np.ndarray) -> np.ndarray:
+        """col2im of ``w`` times ``g``. A separate function so that ``gcols``, about ``kh * kw``
+        times the input, is released before backward expands the windows for ``gw``."""
+        # gcols[n, c, i, j, y, x] = sum_o w[o, c, i, j] * g[n, o, y, x]
+        gcols = np.tensordot(w, g, axes=([0], [1])).transpose(3, 0, 1, 2, 4, 5)
+        return _col2im(
+            lambda i, j: gcols[:, :, i, j],
+            ctx.padded_shape,
+            gcols.dtype,
+            (w.shape[2], w.shape[3]),
+            ctx.stride,
+            ctx.padding,
+            g.shape[2:],
+        )
+
+    @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> Grads:
         cols, w = ctx.saved_tensors
         nx, nw, nb = ctx.needs_input_grad
-        gx = gw = gb = None
-        if nx:
-            # gcols[n, c, i, j, y, x] = sum_o w[o, c, i, j] * g[n, o, y, x]
-            gcols = np.tensordot(w, g, axes=([0], [1])).transpose(3, 0, 1, 2, 4, 5)
-            gx = _col2im(
-                lambda i, j: gcols[:, :, i, j],
-                ctx.padded_shape,
-                gcols.dtype,
-                (w.shape[2], w.shape[3]),
-                ctx.stride,
-                ctx.padding,
-                g.shape[2:],
-            )
+        gw = gb = None
+        gx = Conv2d._input_gradient(ctx, w, g) if nx else None
         if nw:
             gw = np.tensordot(g, cols, axes=([0, 2, 3], [0, 2, 3]))  # (O, C, kh, kw)
         if nb and ctx.has_bias:

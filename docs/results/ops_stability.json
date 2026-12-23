@@ -111,8 +111,8 @@
         10000.693359375
       ],
       "grad_of_first_output": [
-        0.4998939037322998,
-        0.4998939037322998
+        0.5,
+        0.5
       ],
       "warnings": [],
       "test": "tests/unit/test_stability.py::test_logsumexp_big_and_neg_inf",

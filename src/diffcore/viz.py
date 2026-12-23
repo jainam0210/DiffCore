@@ -81,8 +81,8 @@ def _op_label(op: Any) -> str:
     for position, value in op._scalars:
         value = value.item() if isinstance(value, np.generic) else value
         text = f"{value:.6g}" if isinstance(value, float) else str(value)
-        if op.name == "Where":  # where(cond, a, b): say which branch the scalar is
-            text = f"{'true' if position == 1 else 'false'}: {text}"
+        if op.name == "Where":  # where(cond, a, b): say which operand the scalar is
+            text = f"{('cond', 'true', 'false')[position]}: {text}"
         texts.append(text)
     symbol = _SYMBOLS.get(op.name)
     if symbol is None or len(texts) != 1:

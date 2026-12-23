@@ -127,3 +127,29 @@ def test_where_broadcasting(shapes, dtype: type, compare) -> None:  # type: igno
         [u(sa), u(sb)],
         dtype,
     )
+
+
+def test_division_gradient_at_extreme_denominators_matches_torch(dtype: type) -> None:
+    """REVIEW R9: float32 b * b is 0 or inf here, although the gradient is representable. Purely
+    relative comparison: an atol would hide the 1e-20 entries."""
+    b = np.array([1e-25, 1e20, -1e25, 3e-30], dtype)
+    a = np.array([1e-25, 1e20, 1e25, -3e-30], dtype)
+    d, t = dc.tensor(b, requires_grad=True), torch.tensor(b, requires_grad=True)
+    g = np.array([1.0, -2.0, 0.5, 1.5], dtype)
+    (dc.tensor(a) / d).backward(g)
+    (torch.tensor(a) / t).backward(torch.from_numpy(g))
+    assert np.all(np.isfinite(d.grad)) and np.all(d.grad != 0)
+    np.testing.assert_allclose(d.grad, t.grad.numpy(), rtol=1e-5 if dtype == np.float32 else 1e-10)
+
+
+def test_power_with_a_float64_exponent_tensor_matches_torch() -> None:
+    """REVIEW R10: float32 base, float64 exponent of shape (1,), float64 upstream gradient. (torch
+    does not let a 0-d tensor promote, so the 0-d case is held to the same values.)"""
+    a, g = np.array([1e-30], np.float32), np.array([1e-30])
+    t = torch.tensor(a, requires_grad=True)
+    (t ** torch.tensor([-1.0], dtype=torch.float64)).backward(torch.from_numpy(g))
+    for shape in ((), (1,)):
+        d = dc.tensor(a, requires_grad=True)
+        (d ** dc.tensor(np.full(shape, -1.0))).backward(g)
+        assert d.grad.dtype == np.float32
+        np.testing.assert_allclose(d.grad, t.grad.numpy(), rtol=1e-5)

@@ -156,7 +156,9 @@ class Std(Function):
 class LogSumExp(Function):
     """``m + log(sum(exp(x - m)))`` with ``m`` the per-slice max, replaced by 0 where it is not
     finite: an all -inf (or empty) slice gives -inf, a +inf entry gives +inf. Backward
-    ``g * exp(x - out)``, which is nan for an all -inf slice, as in torch."""
+    ``g * exp((x - m) - log(sum(exp(x - m))))``: softmax, normalised before ``m`` is added back, so
+    a large common offset cannot round the normalisation away (torch's ``exp(x - out)`` loses it,
+    D85). Where ``m`` is 0 the two are the same: nan for an all -inf slice, as in torch."""
 
     @staticmethod
     def forward(ctx: Context, a: np.ndarray, axis: Axis = None, keepdims: bool = False):
@@ -165,16 +167,17 @@ class LogSumExp(Function):
         m = np.max(a, axis=ctx.axes, keepdims=True, initial=-np.inf)
         m = np.where(np.isfinite(m), m, np.zeros((), m.dtype))
         with np.errstate(divide="ignore"):
-            out = np.log(np.sum(np.exp(a - m), axis=ctx.axes, keepdims=True)) + m
-        ctx.save_for_backward(a, out)
+            log_sum = np.log(np.sum(np.exp(a - m), axis=ctx.axes, keepdims=True))
+        ctx.save_for_backward(a, m, log_sum)
+        out = log_sum + m
         return out if keepdims else np.squeeze(out, ctx.axes)
 
     @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> Grads:
-        a, out = ctx.saved_tensors
+        a, m, log_sum = ctx.saved_tensors
         gk = g if ctx.keepdims else np.expand_dims(g, ctx.axes)
         with np.errstate(invalid="ignore"):
-            return (gk * np.exp(a - out),)
+            return (gk * np.exp((a - m) - log_sum),)
 
 
 def _array(x: Operand) -> np.ndarray:
@@ -232,7 +235,8 @@ def std(x: Operand, axis: Axis = None, correction: int = 1, keepdims: bool = Fal
 def logsumexp(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Stable ``log(sum(exp(x)))`` over ``axis`` by subtracting the per-slice max; slices that
     are all -inf give -inf, not nan (torch ``logsumexp``; D14). Gradient ``g * softmax(x)``,
-    computed as ``g * exp(x - out)``."""
+    computed so that it sums to ``g`` over each finite slice, also at large offsets where torch's
+    does not (D85)."""
     return LogSumExp.apply(x, axis=axis, keepdims=keepdims)
 
 
