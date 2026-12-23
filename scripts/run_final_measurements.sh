@@ -8,8 +8,14 @@
 #        scripts/run_final_measurements.sh --dry-run        print the commands and time estimates
 #        scripts/run_final_measurements.sh --list           print the step names
 #
-# It refuses to start if the git tree is dirty or the 1-minute load average is above 1.0. --force
-# starts anyway, and the manifest records what it overrode.
+# It refuses to start if the git tree is dirty, the 1-minute load average is above 1.0 or the
+# machine runs on battery. --force starts anyway, and the manifest records what it overrode. A
+# machine that reports no mains supply (most desktops) passes the power check.
+#
+# The manifest also records the timing constants of benchmarks/_bench.py and, before and after each
+# step, the temperatures and clock speeds the kernel reports (left out where it reports none). The
+# readings are taken while no step runs: they show how warm a step started and ended, not the
+# clock speed during it.
 #
 # Everything goes to benchmarks/results/<UTC stamp>-final/: one folder per step (raw files and the
 # step's output.txt), run.log and manifest.json. Until the last step has finished, the folder holds a
@@ -20,7 +26,8 @@
 # once, at 1 thread (the headline setting of D105), so that each evaluates the test split once.
 #
 # PYTHON overrides the interpreter; .venv/bin/python is used when present, like the Makefile.
-# LOADAVG_FILE replaces /proc/loadavg (for tests).
+# LOADAVG_FILE, CPUINFO_FILE, POWER_DIR and THERMAL_DIR replace /proc/loadavg, /proc/cpuinfo,
+# /sys/class/power_supply and /sys/class/thermal (for tests).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -67,12 +74,12 @@ die() {
 # --------------------------------------------------------------------------- manifest.json
 # helper COMMAND ARGS...: everything that reads or writes manifest.json in $OUT.
 read -r -d '' HELPER <<'PY' || true
-import hashlib, json, os, subprocess, sys
+import hashlib, json, os, statistics, subprocess, sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 command, *args = sys.argv[1:]
-out = Path(os.environ["OUT"])
+out = Path(os.environ.get("OUT", "no-run-yet"))
 path = out / "manifest.json"
 manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 steps = {s["name"]: s for s in manifest.get("steps", [])}
@@ -101,7 +108,7 @@ def image_hashes():
 def read(file):
     try:
         return Path(file).read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 
@@ -117,10 +124,33 @@ def ac_online():
     """True or False from the mains supply, None on a machine that reports none."""
     states = [
         read(supply / "online") == "1"
-        for supply in Path("/sys/class/power_supply").glob("*")
+        for supply in Path(os.environ.get("POWER_DIR", "/sys/class/power_supply")).glob("*")
         if read(supply / "type") == "Mains"
     ]
     return any(states) if states else None
+
+
+def cpu_state():
+    """Temperature per thermal zone type (the hottest, if several share a type) and the clock speeds
+    of all CPUs. Either is None when the machine does not report it; this never raises."""
+    celsius = {}
+    zones = Path(os.environ.get("THERMAL_DIR", "/sys/class/thermal")).glob("thermal_zone*")
+    for zone in sorted(zones):
+        try:
+            kind, value = read(zone / "type") or zone.name, int(read(zone / "temp")) / 1000
+        except (TypeError, ValueError):  # unreadable, or not a number
+            continue
+        celsius[kind] = max(value, celsius.get(kind, value))
+    mhz = []
+    for line in (read(os.environ.get("CPUINFO_FILE", "/proc/cpuinfo")) or "").splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "cpu MHz":
+            try:
+                mhz.append(float(value))
+            except ValueError:
+                continue
+    speeds = {"min": min(mhz), "median": statistics.median(mhz), "max": max(mhz)} if mhz else None
+    return {"temperature_c": celsius or None, "mhz": speeds}
 
 
 def machine(loadavg):
@@ -156,13 +186,14 @@ def save():
 if command == "start":  # LOADAVG OVERRIDDEN FROM, then the step table on stdin
     loadavg, overridden, first = args
     sys.path.insert(0, "benchmarks")
-    from _bench import environment
+    from _bench import environment, timing_constants
 
     if not manifest:
         block = environment()
         block.pop("threads")  # of this helper; every raw file records its own
         manifest.update(status="running", commit=git("rev-parse", "HEAD").strip())
-        manifest.update(environment=block, starts=[], steps=[], docs_images_sha256={})
+        manifest.update(environment=block, timing_constants=timing_constants())
+        manifest.update(starts=[], steps=[], docs_images_sha256={})
         for line in sys.stdin.read().splitlines():
             name, threads, _, script = line.split("|")
             step = {"name": name, "command": script, "threads": threads, "status": "pending"}
@@ -177,8 +208,6 @@ if command == "start":  # LOADAVG OVERRIDDEN FROM, then the step table on stdin
             "machine": machine(loadavg),
         }
     )
-    if manifest["starts"][-1]["machine"]["ac_power_online"] is False:
-        print("WARNING: running on battery power", file=sys.stderr)
     save()
 elif command == "step-start":  # NAME COMMAND EPOCH
     step = steps[args[0]]
@@ -186,12 +215,14 @@ elif command == "step-start":  # NAME COMMAND EPOCH
         earlier = step.pop("earlier_attempts", [])
         attempt = {k: v for k, v in step.items() if k not in ("name", "threads")}
         step["earlier_attempts"] = [*earlier, attempt]
-        for key in ("ended_utc", "duration_s", "exit_code"):
+        for key in ("ended_utc", "duration_s", "exit_code", "cpu_end"):
             step.pop(key, None)
     step.update(command=args[1], status="running", started_utc=utc(args[2]))
+    step["cpu_start"] = cpu_state()
     save()
 elif command == "step-end":  # NAME START END EXIT_CODE
     name, start, end, code = args
+    steps[name]["cpu_end"] = cpu_state()  # first: the CPU cools quickly
     steps[name].update(status="failed" if int(code) else "ok", ended_utc=utc(end))
     steps[name].update(duration_s=round(float(end) - float(start), 3), exit_code=int(code))
     if int(code):
@@ -203,6 +234,8 @@ elif command == "step-end":  # NAME START END EXIT_CODE
     save()
 elif command == "next":  # the first unfinished step, or nothing
     print(next((s["name"] for s in manifest["steps"] if s["status"] != "ok"), ""))
+elif command == "on-battery":
+    print("yes" if ac_online() is False else "no")
 elif command == "commit":
     print(manifest["commit"])
 elif command == "foreign-changes":  # changes that this run's earlier steps did not make
@@ -287,6 +320,10 @@ problems=
 if awk -v max="$MAX_LOAD" '{ exit !($1 > max) }' <<<"$LOADAVG"; then
   problems+="the 1-minute load average is ${LOADAVG%% *}, above $MAX_LOAD"$'\n'
 fi
+on_battery=$(helper on-battery)
+if [[ "$on_battery" == yes ]]; then
+  problems+="the machine runs on battery: connect AC power"$'\n'
+fi
 if [[ -n "$problems" ]]; then
   printf '%s' "$problems" >&2
   ((FORCE)) || die "refusing to start (--force overrides this, and the manifest records it)"
@@ -347,3 +384,5 @@ done
 
 rm "$OUT/.gitignore"
 log "COMPLETE: $OUT"
+echo "To report this run: add the line ${OUT##*/} to docs/results/final_run.txt, then run"
+echo "  $PYTHON scripts/make_benchmark_report.py"

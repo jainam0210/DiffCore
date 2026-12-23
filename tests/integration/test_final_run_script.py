@@ -1,6 +1,6 @@
 """``scripts/run_final_measurements.sh`` in a temporary git repository where every benchmark and
 example is a tiny stand-in, as are diffcore, torch, psutil and matplotlib: no real measurement runs
-here. The load average comes from a file."""
+here. The load average, the power supply, the temperatures and the clock speeds come from files."""
 
 import hashlib
 import json
@@ -68,10 +68,31 @@ STUBS = {
 class Repo:
     def __init__(self, path: Path) -> None:
         self.path, self.load = path, path.parent / "loadavg"
+        self.power, self.thermal = path.parent / "power", path.parent / "thermal"
+        self.cpuinfo = path.parent / "cpuinfo"
         self.set_load("0.10")
+        self.set_power("1")
+        for zone, (kind, value) in enumerate(
+            {"pkg": "61500", "broken": "?", "acpi": "40000"}.items()
+        ):
+            folder = self.thermal / f"thermal_zone{zone}"
+            folder.mkdir(parents=True)
+            (folder / "type").write_text(f"{kind}\n")
+            (folder / "temp").write_text(f"{value}\n")
+        speeds = (400.0, 1000.5, 4800.0)
+        self.cpuinfo.write_text("".join(f"processor: 0\ncpu MHz\t\t: {mhz}\n\n" for mhz in speeds))
 
     def set_load(self, value: str) -> None:
         self.load.write_text(f"{value} 0.20 0.30 1/100 4242\n")
+
+    def set_power(self, online: str | None) -> None:
+        """The mains supply is online (1) or not (0), next to a battery; None: neither exists."""
+        shutil.rmtree(self.power, ignore_errors=True)
+        if online is not None:
+            for name, kind in (("AC0", "Mains"), ("BAT0", "Battery")):
+                (self.power / name).mkdir(parents=True)
+                (self.power / name / "type").write_text(f"{kind}\n")
+            (self.power / "AC0" / "online").write_text(f"{online}\n")
 
     def git(self, *args: str) -> str:
         """Inherited GIT_* variables could point git at another repository."""
@@ -91,6 +112,8 @@ class Repo:
         """The script in its own process group, like a job in a terminal."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env |= {"PYTHON": sys.executable, "LOADAVG_FILE": str(self.load), "FAIL": fail}
+        env |= {"POWER_DIR": str(self.power), "THERMAL_DIR": str(self.thermal)}
+        env["CPUINFO_FILE"] = str(self.cpuinfo)
         env.pop("PYTHONPATH", None)
         cmd = ["bash", SCRIPT, *args]
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
@@ -129,7 +152,8 @@ def repo(tmp_path: Path) -> Repo:
 
 def test_list_and_dry_run_execute_nothing(repo: Repo) -> None:
     repo.set_load("9.00")
-    (repo.path / "untracked").touch()  # neither check applies to these modes
+    repo.set_power("0")
+    (repo.path / "untracked").touch()  # no check applies to these modes
     listed = repo.run("--list")
     assert listed.returncode == 0 and listed.stdout.split() == STEPS
 
@@ -171,14 +195,43 @@ def test_refuses_a_dirty_tree_or_a_high_load(repo: Repo) -> None:
     assert "load average" not in done.stderr and not repo.results()
 
 
+def test_refuses_to_start_or_resume_on_battery(repo: Repo) -> None:
+    repo.set_power("0")
+    done = repo.run()
+    assert done.returncode != 0 and "runs on battery" in done.stderr
+    assert "load average" not in done.stderr and not repo.results()
+
+    repo.set_power("1")
+    assert repo.run(fail="ops").returncode != 0
+    repo.set_power("0")
+    assert "runs on battery" in repo.run("--from", "ops").stderr
+    assert len(repo.manifest()["starts"]) == 1
+
+
+def test_a_machine_that_reports_nothing_can_run(repo: Repo) -> None:
+    """No mains supply (a desktop), no thermal zone and no clock speed."""
+    repo.set_power(None)
+    shutil.rmtree(repo.thermal)
+    repo.cpuinfo.unlink()
+    assert repo.run(fail="autograd_overhead").returncode != 0
+    manifest = repo.manifest()
+    assert manifest["starts"][0]["machine"]["ac_power_online"] is None
+    assert manifest["starts"][0]["overridden"] == []
+    step = manifest["steps"][0]
+    assert step["status"] == "ok"
+    assert step["cpu_start"] == step["cpu_end"] == {"temperature_c": None, "mhz": None}
+
+
 def test_force_is_recorded_in_the_manifest(repo: Repo) -> None:
     repo.set_load("5.00")
+    repo.set_power("0")
     (repo.path / "untracked").touch()
     assert repo.run("--force", fail="ops").returncode != 0  # stop early: only the start matters
     (start,) = repo.manifest()["starts"]
     assert start["forced"] is True
-    dirty, load = start["overridden"]
-    assert "untracked" in dirty and "5.00" in load
+    dirty, load, power = start["overridden"]
+    assert "untracked" in dirty and "5.00" in load and "battery" in power
+    assert start["machine"]["ac_power_online"] is False
 
 
 def test_complete_run_writes_the_manifest(repo: Repo) -> None:
@@ -194,12 +247,20 @@ def test_complete_run_writes_the_manifest(repo: Repo) -> None:
     assert start["machine"]["load_average"] == [0.1, 0.2, 0.3]
     assert start["machine"]["kernel"] == os.uname().release
     assert start["machine"]["memory_bytes"]["MemFree"] > 0
-    assert {"uptime", "cpu_governor", "power_profile", "ac_power_online"} <= set(start["machine"])
+    assert {"uptime", "cpu_governor", "power_profile"} <= set(start["machine"])
+    assert start["machine"]["ac_power_online"] is True
+    source = (ROOT / "benchmarks" / "_bench.py").read_text(encoding="utf-8")
+    declared = re.findall(r"^([A-Z][A-Z_]+) = ([\d_.]+)\b", source, re.MULTILINE)  # every number
+    assert "WARMUP" in dict(declared)
+    assert manifest["timing_constants"] == {name: float(value) for name, value in declared}
 
     assert [s["name"] for s in manifest["steps"]] == STEPS
     for step in manifest["steps"]:
         assert step["status"] == "ok" and step["exit_code"] == 0 and step["duration_s"] >= 0
         assert step["started_utc"] <= step["ended_utc"]
+        assert step["cpu_start"] == step["cpu_end"]  # the files do not change
+        assert step["cpu_start"]["temperature_c"] == {"pkg": 61.5, "acpi": 40.0}
+        assert step["cpu_start"]["mhz"] == {"min": 400.0, "median": 1000.5, "max": 4800.0}
 
     # every file of the folder is hashed, except the two records themselves
     files = {p.relative_to(out).as_posix(): p for p in out.rglob("*") if p.is_file()}
@@ -251,7 +312,7 @@ def test_stops_at_a_failure_and_resumes_there(repo: Repo) -> None:
     step = next(s for s in manifest["steps"] if s["name"] == "mnist_cnn")
     assert step["status"] == "ok"
     (attempt,) = step["earlier_attempts"]
-    assert attempt["status"] == "failed" and attempt["exit_code"] == 4
+    assert attempt["status"] == "failed" and attempt["exit_code"] == 4 and "cpu_end" in attempt
     assert kept and kept.items() <= manifest["raw_files_sha256"].items()
 
 
