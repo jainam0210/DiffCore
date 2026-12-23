@@ -581,7 +581,9 @@ when the summation order changes (NumPy vs torch, AVX2 vs AVX-512, one BLAS kern
 When the terms cancel, that can exceed D27's per-entry allowance `1e-6 + 1e-5*|expected|`, even
 though both frameworks are within a fraction of an ulp of `sum(|terms|)` of the exact value. CI
 hit this in a conv2d bias gradient. So every float32 reference comparison of such a value uses
-`atol = max(1e-6, 1e-5 * max|expected|)` (finite entries) with `rtol = 1e-5`. That is one helper,
+`atol = max(1e-6, 1e-5 * max|expected|)` (finite entries) with `rtol = 1e-5`. This is a tolerance
+heuristic, not an error bound: the largest output stands in for `sum(|terms|)`, and when the terms
+cancel in every entry it can be far smaller than the summands. That is one helper,
 `reduction_tol` in `tests/reference/conftest.py`, reached through `compare(..., reduced=...)` or the
 `reduction_tol` fixture. It covers the values and gradients of conv2d, linear and matmul; dot, sum
 and mean values; var and std gradients; avg_pool2d and overlapping max_pool2d input gradients;
@@ -706,6 +708,78 @@ value is informational, and compatibility is decided by `format_version` alone. 
 written the field, so its files are unaffected and `FORMAT_VERSION` stays 1. Rejected: treating it as
 optional, which lets a file that `dc.save` cannot have written pass validation; comparing it with the
 running version, which would refuse good checkpoints after every release.
+
+### Step 8, lane B (state, optimizer, training and data fixes from REVIEW.md)
+
+**D90. Checkpoint names (2026-12-23, refines D24; REVIEW R1).** `dc.save` raises `ValueError` before
+writing when two entries flatten to one name (`{"x.y": ..., "x": {"y": ...}}`) or a key contains NUL,
+where a ZIP member name would end. `dc.load` reads the archive with `zipfile`: member names must be
+unique and end in `.npy`, exactly one suffix is stripped, and each exact member is read with
+`allow_pickle=False` and must have no trailing bytes. This replaces D24's `np.load`, whose `npz["x.npy"]`
+returns the array `x`. Only an integer list named exactly `params` is stored as int64; before, a float
+list such as `hyperparams` was truncated. The format is unchanged and `FORMAT_VERSION` stays 1. Rejected:
+forbidding names that end in `.npy`, which are harmless once members are read exactly.
+
+**D91. State of 0-d parameters (2026-12-23, refines D20; R2).** Arithmetic on 0-d arrays returns NumPy
+scalars, which in-place updates do not change. SGD therefore creates its momentum buffer with
+`np.array(g, copy=True)`, and `zero_grad(set_to_none=False)` replaces a scalar gradient with a zero
+array. Shape `()` is part of the torch optimizer trajectories.
+
+**D92. Optimizer checkpoints (2026-12-23, refines D46, D53, D54; R4, R6).**
+- *Types follow names.* `lr`, `momentum`, `dampening`, `weight_decay`, `eps` and `initial_lr` are
+  restored as floats, `nesterov` as a bool and `betas` as two floats, whatever the optimizer was
+  constructed with. Any other hyperparameter keeps the type it was saved with. Rates are now written as
+  float64; older files with integer rates still load.
+- *Structure.* One check serves `dc.save(kind="optimizer")` (before writing), `dc.load` and
+  `Optimizer.load_state_dict` (before anything changes): at least one group, unique non-negative
+  parameter indices, state only for listed parameters, `step` a non-negative int64 scalar, well-typed
+  hyperparameters. `load_state_dict` also requires every hyperparameter of the target optimizer.
+- *Completeness.* A parameter's state is either absent (it never received a gradient) or complete. A file
+  does not name its algorithm, so save and load infer it when a group's hyperparameters are exactly those
+  of SGD or of Adam/AdamW. User-defined optimizers and subclasses get the structural checks only.
+- Rejected: storing the algorithm's name, which changes the format; casting by the constructor's
+  value, which truncated a restored `lr` to 0.
+
+**D93. Epoch loss (2026-12-23, refines D26; R5).** `fit` and `evaluate` sum the numerators and the
+denominators of the batch losses. The denominator is the sample count, or `sum(weight[target])` for
+`CrossEntropyLoss`, `NLLLoss`, `F.cross_entropy` and `F.nll_loss` (also inside a `functools.partial`) with
+mean reduction, class weights and index targets. The result is the loss of the full dataset for any
+batch size. A batch whose targets all have weight 0 has a mean of 0/0: it adds nothing to the epoch loss,
+and `fit` makes no update from it, because its gradients are nan and one step would destroy the model. If
+every batch is like that, the epoch loss is nan, as it is for the full dataset. Other callables, and
+`'sum'` reduction, keep the sample-weighted mean of the batch losses. Rejected: asking custom callables
+for a denominator, a new public protocol for a case that `evaluate` with one full batch already covers.
+
+**D94. `evaluate` restores each module's mode (2026-12-23, refines D56; R14).** The `training` flag of
+every module is saved and restored individually, on success and on an exception. Before, the root's flag
+was applied to all descendants, which unfroze a BatchNorm kept in eval mode. `fit` still calls
+`model.train()` at the start of every epoch (D26), so a layer that must stay frozen during `fit`
+overrides `train`, as in torch.
+
+**D95. Losses check and own their targets (2026-12-23, refines D19; R12, R26, part of R3).**
+`binary_cross_entropy` raises `ValueError` for targets outside [0, 1] or nan, as torch does. The class
+targets of `cross_entropy` and `nll_loss` and the `pos_weight` of `binary_cross_entropy_with_logits` are
+copied for backward: they reach the op as keywords, so no version check on its inputs can notice a
+later write. `pos_weight` is a saved array and is released with the graph.
+
+**D96. Constant target in `r2` (2026-12-23, refines D55; R15).** A target is constant when all its
+values are equal, not when `SS_tot` is 0: the rounded mean of three 0.1s is not 0.1, which gave -5e31.
+Rejected: a tolerance on `SS_tot`, which would hide targets that really vary a little.
+
+**D97. gradcheck works on copies (2026-12-23, refines D40; R16).** `gradcheck` passes leaf copies of the
+inputs that require grad, so the caller's data, gradients and graphs are untouched even when `fn` raises,
+and non-leaf inputs are checked correctly. A `fn` that uses a checked input from its closure instead of
+its argument raises `ValueError`; perturbing the copy would not reach it, and the check would pass with
+two zero Jacobians.
+
+**D98. DataLoader fast path and integer range (2026-12-23, refines D22, D58; R17, R18).** The vectorised
+path is used only for datasets whose class keeps `TensorDataset.__getitem__`; a subclass that overrides
+it is read sample by sample. A uint64 value above 2^63 - 1 raises `OverflowError` instead of wrapping to
+a negative index. The error appears when the batch that holds the value is drawn.
+
+**D99. Half of a cached MNIST pair (2026-12-23, refines D59; R19).** A cached IDX file whose partner is
+missing is verified before the cached npz is used and before the `download=False` error, so a corrupt file
+is always reported. A valid half still falls through to the npz.
 
 ## Acknowledgements
 

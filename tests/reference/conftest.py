@@ -14,7 +14,7 @@ TOLERANCES = {np.float64: FLOAT64_TOL, np.float32: FLOAT32_TOL}
 
 
 def reduction_tol(expected: Any, tol: dict[str, float]) -> dict[str, float]:
-    """D65: the tolerance for comparing a float32 value that is a sum of mixed-sign terms.
+    """D65: a tolerance heuristic for float32 values that are sums of mixed-sign terms.
 
     Summing n float32 terms in a different order (NumPy vs torch, AVX2 vs AVX-512, one BLAS
     kernel vs another) changes the result by up to a few ulps of ``sum(|terms|)``, not of the
@@ -22,9 +22,10 @@ def reduction_tol(expected: Any, tol: dict[str, float]) -> dict[str, float]:
     led to this rule was a conv2d bias gradient of -0.0553 summing 84 terms with
     ``sum(|terms|) = 64.9``, where both frameworks were within 0.2 ulp of 64.9 (1.4e-6) of the
     exact value, yet D27's per-entry allowance was 1e-6 + 1e-5 * 0.0553 = 1.55e-6. So for such
-    values atol is scaled to the array's largest finite entry, ``rtol * max|expected|``: the
-    comparison is relative to the array's scale, which bounds every term of the sum. It is never
-    tighter than ``tol``'s own atol. Any other dtype gets ``tol`` unchanged, so float64 keeps D27's
+    values atol is scaled to the array's largest finite entry, ``rtol * max|expected|``, which
+    stands in for ``sum(|terms|)``. This is a heuristic, not an error bound: when the terms cancel
+    in every entry, the largest output can be far smaller than the summands. It is never tighter
+    than ``tol``'s own atol. Any other dtype gets ``tol`` unchanged, so float64 keeps D27's
     exact tolerances. Use it only for sums (conv, linear, matmul and dot, sum/mean/var/std,
     avg_pool, batch_norm and layer_norm); elementwise ops keep FLOAT32_TOL."""
     if isinstance(expected, dc.Tensor):
