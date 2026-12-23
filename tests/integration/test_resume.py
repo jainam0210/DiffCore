@@ -27,8 +27,8 @@ OPTIMIZERS: dict[str, Callable[[list], optim.Optimizer]] = {
 }
 
 
-def build(make_opt) -> tuple[nn.Module, optim.Optimizer, optim.lr_scheduler.StepLR]:
-    dc.manual_seed(0)
+def build(make_opt, seed: int = 0) -> tuple[nn.Module, optim.Optimizer, optim.StepLR]:
+    dc.manual_seed(seed)
     model = nn.Sequential(nn.Linear(4, 6), nn.ReLU(), nn.Linear(6, 2))
     for mod in model.modules():  # float64 copies of every parameter
         for name, p in list(mod._parameters.items()):
@@ -60,8 +60,10 @@ def test_resume_is_bitwise_identical(name: str, tmp_path: Path) -> None:
     sched_state = first[2].state_dict()
     del first
 
-    dc.manual_seed(123)  # a different init: everything must come from the checkpoint
-    model, opt, sched = build(make)
+    # A different init: everything must come from the checkpoint.
+    model, opt, sched = build(make, seed=123)
+    initial = build(make)[0].state_dict()
+    assert all(not np.array_equal(v, initial[k]) for k, v in model.state_dict().items())
     model.load(tmp_path / "model.npz")
     opt.load_state_dict(dc.load(tmp_path / "optim.npz"))
     sched.load_state_dict(sched_state)
@@ -91,7 +93,7 @@ def test_resume_without_optimizer_state_differs(tmp_path: Path) -> None:
     first = build(make)
     train(*first, BATCHES[:STEPS])
     first[0].save(tmp_path / "model.npz")
-    model, opt, sched = build(make)
+    model, opt, sched = build(make, seed=123)
     model.load(tmp_path / "model.npz")
     sched.load_state_dict(first[2].state_dict())
     train(model, opt, sched, BATCHES[STEPS:])

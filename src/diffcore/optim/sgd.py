@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+import numpy as np
+
 from diffcore.autograd import no_grad
-from diffcore.optim.optimizer import Optimizer
+from diffcore.optim.optimizer import _SGD_STATE, Optimizer
 from diffcore.tensor import Tensor
 
 __all__ = ["SGD"]
@@ -17,6 +19,8 @@ class SGD(Optimizer):
     ``g = g + wd*p``; with momentum ``buf = g`` on the first step else
     ``buf = mu*buf + (1-dampening)*g``, then ``g = g + mu*buf`` if nesterov else ``buf``;
     ``p -= lr*g`` (torch ``optim.SGD``, D20)."""
+
+    _state_names = _SGD_STATE
 
     def __init__(
         self,
@@ -59,9 +63,12 @@ class SGD(Optimizer):
                     state = self.state.setdefault(idx, {})
                     buf = state.get("momentum_buffer")
                     if buf is None:
-                        buf = state["momentum_buffer"] = g.copy()
+                        # np.array, not g.copy(): for a 0-d parameter g can be a NumPy scalar,
+                        # which the in-place updates below would not change (D91).
+                        buf = state["momentum_buffer"] = np.array(g, copy=True)
                     else:
                         buf *= mu
                         buf += (1 - damp) * g
                     g = g + mu * buf if group["nesterov"] else buf
+                # TODO(R3): this write must bump p's version (lane A).
                 p.data += -lr * g

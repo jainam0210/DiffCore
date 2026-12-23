@@ -283,6 +283,7 @@ class Module:
                 + "\n\t".join(problems)
             )
         for key, arr in sources.items():
+            # TODO(R3): writing through the array needs an explicit version bump of the parameter.
             targets[key][...] = arr
         return missing, unexpected
 
