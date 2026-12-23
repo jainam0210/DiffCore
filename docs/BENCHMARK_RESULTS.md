@@ -11,7 +11,7 @@ Every number on this page is computed from the committed raw files of the final 
 MNIST training at 1 thread, the setting that is most comparable between frameworks and machines (D105). Details and
 the other thread setting are under [MNIST](#mnist).
 
-| Model | Test accuracy | Time per epoch, s | Parameters | Peak training RSS, MiB |
+| Model | Comparison test accuracy | Time per epoch, s | Parameters | Peak training RSS, MiB |
 | --- | ---: | ---: | ---: | ---: |
 | MLP, DiffCore | 0.9721 | 0.587 | 109,386 | 248.2 |
 | MLP, torch | 0.9718 | 0.432 | 109,386 | 542.3 |
@@ -20,6 +20,10 @@ the other thread setting are under [MNIST](#mnist).
 
 A DiffCore epoch takes 1.36 times as long as a torch epoch for the MLP and 2.97 times as long for the CNN. Peak RSS
 is mostly the interpreter, the libraries and the data set, not training: see [memory](#memory).
+
+The accuracies above come from the comparison with torch, which trains every model for 5 epochs. The final example
+runs, whose number of epochs is tuned too, reach a test accuracy of 0.9791 (MLP) and 0.9863 (CNN): see [final
+example runs](#final-example-runs-tuned-settings).
 
 ## Objectives
 
@@ -52,9 +56,11 @@ DiffCore is an educational framework. The aim is to measure its cost honestly, n
 | Power profile, CPU governor | performance, powersave |
 | Checks overridden (`--force`) | none |
 
-**The run started on battery.** `scripts/run_final_measurements.sh` asks for AC power, prints a warning without it
-and continues. The results are reported as measured. Battery power can limit the clock speed, so absolute times may
-differ on AC power. Both frameworks ran under the same conditions.
+**The run started on battery.** `scripts/run_final_measurements.sh` only printed a warning at the time; it now
+refuses to start without AC power. The results are reported as measured. Battery power can limit the clock speed, so
+absolute times may differ on AC power. Both frameworks ran under the same conditions.
+
+CPU temperature and clock speed during the run were not recorded.
 
 Source: [`manifest.json`](../benchmarks/results/20261223T175220Z-final/manifest.json) (SHA-256
 `074370c7c97beb573842a90417cf63b05480b5ff9831ca2abcc1a89312a2d44a`).
@@ -63,8 +69,9 @@ Source: [`manifest.json`](../benchmarks/results/20261223T175220Z-final/manifest.
 
 - **Threads.** Every benchmark runs in two fresh processes: one with `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`,
   `MKL_NUM_THREADS` and `torch.set_num_threads` at 1, and one with none of them set. The 1-thread numbers are the
-  headline. The other setting is labelled "default (22 threads)", after the number of threads OpenBLAS starts for
-  NumPy and DiffCore. torch chooses its own default, which was 16 threads here.
+  headline. The other setting is labelled "default (OpenBLAS 22, torch 16 threads)": OpenBLAS serves NumPy and
+  DiffCore, and each library chooses its own default. The torch count was recorded in the run. The OpenBLAS count
+  was not: it is the one that the [thread diagnosis](#blas-threads) measured on this machine.
 - **Warm-up.** 5 untimed runs come before every timed cell of the op and autograd benchmarks (`WARMUP` in
   `benchmarks/_bench.py`). MNIST training has no warm-up: the first epoch counts.
 - **Repeats.** Op cells are the median of 7 `timeit` repeats, each with enough calls to be timed reliably. Autograd
@@ -79,6 +86,7 @@ Source: [`manifest.json`](../benchmarks/results/20261223T175220Z-final/manifest.
   was 17.6 ms. Shorter peaks can be missed, so the sampled maximum is a lower bound.
 - **Equal conditions.** In the MNIST comparison both frameworks start from the same weights and see the same batches
   in the same order. The driver compares SHA-256 hashes of both in every process and stops on a difference (D101).
+  All runs used one seed.
 - **No selection.** The run was started once and no step was repeated. Every benchmark run is in this report, also
   where the result is surprising.
 
@@ -110,7 +118,7 @@ Time per call in microseconds, float32: median (IQR width). `small` is 64 x 64 a
 | `softmax small` | 11.7 (0.1) | 17.6 (0.1) | 17.0 (0.1) | 27.8 (0.1) | 4.38 (0.02) | 18.7 (0.3) |
 | `softmax large` | 3,388.3 (31.4) | 3,779.1 (14.1) | 3,720.7 (19.2) | 5,700.4 (97.7) | 682.8 (9.6) | 1,102.5 (11.3) |
 
-### Ops, default (22 threads)
+### Ops, default (OpenBLAS 22, torch 16 threads)
 
 | Op | NumPy | DiffCore `no_grad` | DiffCore forward + graph | DiffCore forward + backward | torch forward | torch forward + backward |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -143,15 +151,16 @@ At 1 thread:
   small`, `mul small`, `broadcast_add small`, `matmul 64`, `sum small`, `mean small` and `relu small`).
 - For matrix products the ratio is 0.886 to 1.12: the time is spent in BLAS.
 - The largest ratios are `relu large` (8.32), `mul large` (5.38) and `softmax large` (5.17).
-- The backward pass of `mul large` and `relu large` costs 18.7 and 20.5 times the NumPy forward operation, far more
-  than the arithmetic explains. These benchmarks do not show the cause. This is a real cost, and a candidate for
-  profiling.
+- The backward pass of `mul large` and `relu large` costs 18.7 and 20.5 times the NumPy forward operation. A
+  separate profile looked into this. `mul` spends much of its time on page faults, because the freed arrays go back
+  to the system after every call, and `relu` on mispredicted branches in `np.where`. See
+  [LIMITATIONS.md](LIMITATIONS.md#backward-of-large-element-wise-operations).
 - On small tensors the `no_grad` column is slower than the forward pass that records a graph. That is not an error:
   the timed call enters and leaves `no_grad` each time, which costs more than recording one node.
 
-In `matmul 256` at default (22 threads) DiffCore appears faster than the NumPy call it wraps, with IQRs that do not
-overlap. DiffCore cannot be faster than its own NumPy call, so differences of that size at this setting are noise
-that the IQR does not capture.
+In `matmul 256` at default (OpenBLAS 22, torch 16 threads) DiffCore appears faster than the NumPy call it wraps,
+with IQRs that do not overlap. DiffCore cannot be faster than its own NumPy call, so differences of that size at
+this setting are noise that the IQR does not capture.
 
 Source: [`ops/ops_threads-1.json`](../benchmarks/results/20261223T175220Z-final/ops/ops_threads-1.json) and
 [`ops/ops_threads-default.json`](../benchmarks/results/20261223T175220Z-final/ops/ops_threads-default.json).
@@ -386,17 +395,17 @@ and
 
 Both models train for 5 epochs on 55,000 images with Adam and cross-entropy, and are tested once on the 10,000 test
 images. The MLP is the model of `examples/mnist_mlp.py` (learning rate 0.001, batch 128) and the CNN that of
-`examples/mnist_cnn.py` (learning rate 0.003, batch 64).
+`examples/mnist_cnn.py` (learning rate 0.003, batch 64). Test accuracies are in two tables of their own: [parity
+check](#parity-check-comparison-with-torch) and [final example runs](#final-example-runs-tuned-settings).
 
-Accuracy, loss and total time are the mean of 3 runs (smallest–largest). Time per epoch is the median of all 15
-epochs (Q1–Q3). Memory is the median of 3 separate runs.
+Loss and total time are the mean of 3 runs (smallest–largest). Time per epoch is the median of all 15 epochs
+(Q1–Q3). Memory is the median of 3 separate runs.
 
 ### MNIST, 1 thread (headline)
 
 | Metric | MLP, DiffCore | MLP, torch | CNN, DiffCore | CNN, torch |
 | --- | ---: | ---: | ---: | ---: |
 | Parameters | 109,386 | 109,386 | 52,138 | 52,138 |
-| Test accuracy | 0.9721 (0.9721–0.9721) | 0.9718 (0.9718–0.9718) | 0.9863 (0.9863–0.9863) | 0.9863 (0.9863–0.9863) |
 | Final training loss | 0.05962 (0.05962–0.05962) | 0.05962 (0.05962–0.05962) | 0.02958 (0.02958–0.02958) | 0.02992 (0.02992–0.02992) |
 | Time per epoch, s | 0.587 (0.570–0.590) | 0.432 (0.425–0.435) | 12.2 (12.1–12.2) | 4.11 (4.09–4.12) |
 | Total training time, s | 2.91 (2.89–2.95) | 2.15 (2.14–2.16) | 61.1 (60.8–61.3) | 20.5 (20.5–20.6) |
@@ -405,12 +414,11 @@ epochs (Q1–Q3). Memory is the median of 3 separate runs.
 | Increase during training, MiB | 0.8 | 11.6 | 9.9 | 25.9 |
 | `tracemalloc` peak, MiB | 2.2 | n/a | 12.5 | n/a |
 
-### MNIST, default (22 threads)
+### MNIST, default (OpenBLAS 22, torch 16 threads)
 
 | Metric | MLP, DiffCore | MLP, torch | CNN, DiffCore | CNN, torch |
 | --- | ---: | ---: | ---: | ---: |
 | Parameters | 109,386 | 109,386 | 52,138 | 52,138 |
-| Test accuracy | 0.9712 (0.9712–0.9712) | 0.9720 (0.9720–0.9720) | 0.9883 (0.9883–0.9883) | 0.9881 (0.9881–0.9881) |
 | Final training loss | 0.05956 (0.05956–0.05956) | 0.05917 (0.05917–0.05917) | 0.03059 (0.03059–0.03059) | 0.02992 (0.02992–0.02992) |
 | Time per epoch, s | 0.702 (0.683–0.755) | 0.457 (0.420–0.538) | 23.6 (23.4–24.1) | 3.78 (3.55–3.85) |
 | Total training time, s | 3.59 (3.32–3.79) | 2.37 (2.12–2.51) | 119 (115–127) | 18.1 (17.5–18.5) |
@@ -419,11 +427,24 @@ epochs (Q1–Q3). Memory is the median of 3 separate runs.
 | Increase during training, MiB | 2.7 | 12.4 | 16.1 | 27.4 |
 | `tracemalloc` peak, MiB | 2.2 | n/a | 12.5 | n/a |
 
-The label counts OpenBLAS threads. torch ran with its own default of 16 threads.
-
 ![Median time per epoch of DiffCore and torch for both models and both thread settings](images/bench/mnist_epoch_time.png)
 
-### Accuracy
+### Parity check (comparison with torch)
+
+Test accuracy of every comparison run. The question is whether DiffCore and torch reach the same result from the
+same start, not how good the model can get. All rows use one seed, so within a thread setting they repeat one
+experiment.
+
+| Threads | Run | MLP, DiffCore | MLP, torch | CNN, DiffCore | CNN, torch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 thread | run 0 | 0.9721 | 0.9718 | 0.9863 | 0.9863 |
+| 1 thread | run 1 | 0.9721 | 0.9718 | 0.9863 | 0.9863 |
+| 1 thread | run 2 | 0.9721 | 0.9718 | 0.9863 | 0.9863 |
+| 1 thread | mean (range) | 0.9721 (0.9721–0.9721) | 0.9718 (0.9718–0.9718) | 0.9863 (0.9863–0.9863) | 0.9863 (0.9863–0.9863) |
+| default (OpenBLAS 22, torch 16 threads) | run 0 | 0.9712 | 0.9720 | 0.9883 | 0.9881 |
+| default (OpenBLAS 22, torch 16 threads) | run 1 | 0.9712 | 0.9720 | 0.9883 | 0.9881 |
+| default (OpenBLAS 22, torch 16 threads) | run 2 | 0.9712 | 0.9720 | 0.9883 | 0.9881 |
+| default (OpenBLAS 22, torch 16 threads) | mean (range) | 0.9712 (0.9712–0.9712) | 0.9720 (0.9720–0.9720) | 0.9883 (0.9883–0.9883) | 0.9881 (0.9881–0.9881) |
 
 - **The spread over the 3 runs is exactly zero.** All runs use the same seed, and both frameworks repeat themselves
   exactly at a fixed thread setting. The spread therefore shows determinism. It says nothing about how accuracy
@@ -433,6 +454,17 @@ The label counts OpenBLAS threads. torch ran with its own default of 16 threads.
   accuracy differences between the frameworks are within that noise.
 - At 1 thread the final training losses are 0.05962 and 0.05962 for the MLP and 0.02958 and 0.02992 for the CNN
   (DiffCore and torch).
+
+### Final example runs (tuned settings)
+
+`examples/mnist_mlp.py --docs` and `examples/mnist_cnn.py --docs`, DiffCore only. A sweep on the validation split
+chose the learning rate and the number of epochs. Each example trains once and evaluates the test split once, after
+training. These are the accuracies to quote for the examples. They come from one run each, so they have no spread.
+
+| Example | Learning rate | Batch | Epochs | Seed | Threads | Validation accuracy | Test accuracy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist_mlp` | 0.001 | 128 | 7 | 0 | 1 | 0.9778 | 0.9791 |
+| `mnist_cnn` | 0.003 | 64 | 5 | 0 | 1 | 0.9886 | 0.9863 |
 
 ### Time
 
@@ -455,21 +487,23 @@ The label counts OpenBLAS threads. torch ran with its own default of 16 threads.
   is used again does not raise RSS (D102). torch's increase (11.6 MiB) can hide memory in the same way, so the two
   increases should not be compared closely.
 - `tracemalloc` cannot see torch's allocations, so that row has no torch value.
-- The training window of one memory run was much longer than the others: torch CNN at default (22 threads) (one took
-  39.9 s, the median is 20.8 s). The cause is unknown. Memory runs are not used for any time in this report, and the
-  run is kept.
+- The training window of one memory run was much longer than the others: torch CNN at default (OpenBLAS 22, torch 16
+  threads) (one took 39.9 s, the median is 20.8 s). The cause is unknown. Memory runs are not used for any time in
+  this report, and the run is kept.
 
 Source:
 [`mnist_compare_mlp/mnist_compare_threads-1.json`](../benchmarks/results/20261223T175220Z-final/mnist_compare_mlp/mnist_compare_threads-1.json),
 [`mnist_compare_mlp/mnist_compare_threads-default.json`](../benchmarks/results/20261223T175220Z-final/mnist_compare_mlp/mnist_compare_threads-default.json),
 [`mnist_compare_cnn/mnist_compare_threads-1.json`](../benchmarks/results/20261223T175220Z-final/mnist_compare_cnn/mnist_compare_threads-1.json),
-[`mnist_compare_cnn/mnist_compare_threads-default.json`](../benchmarks/results/20261223T175220Z-final/mnist_compare_cnn/mnist_compare_threads-default.json)
-and [`mnist_mlp/logits.npy`](../benchmarks/results/20261223T175220Z-final/mnist_mlp/logits.npy).
+[`mnist_compare_cnn/mnist_compare_threads-default.json`](../benchmarks/results/20261223T175220Z-final/mnist_compare_cnn/mnist_compare_threads-default.json),
+[`mnist_mlp/record.json`](../benchmarks/results/20261223T175220Z-final/mnist_mlp/record.json),
+[`mnist_cnn/record.json`](../benchmarks/results/20261223T175220Z-final/mnist_cnn/record.json) and
+[`mnist_mlp/logits.npy`](../benchmarks/results/20261223T175220Z-final/mnist_mlp/logits.npy).
 
 ## BLAS threads
 
-With no thread variable set, OpenBLAS starts one thread per logical CPU, 22 here, and DiffCore trains more slowly
-than with one thread. `scripts/thread_scaling.py` looked into this before the final run (D105).
+With no thread variable set, OpenBLAS starts one thread per logical CPU, 22 here, and DiffCore can then train more
+slowly than with one thread. `scripts/thread_scaling.py` looked into this before the final run (D105).
 
 **This was a diagnostic run on a busy machine**, not part of the final measurement: the load average before it was
 3.37, 5.84, 4.58, against 0.82, 1.08, 0.51 before the final run, and the git tree had uncommitted changes. Use it
@@ -506,7 +540,7 @@ Source: [`docs/results/threads/20261223T132044Z.json`](results/threads/20261223T
 
 - **One machine.** All numbers come from one laptop with a hybrid CPU. Ratios may differ on other hardware, BLAS
   libraries and torch versions.
-- **Battery power.** The run started on battery, against the script's advice.
+- **Battery power.** The run started on battery, not on AC power.
 - **One seed.** Every MNIST run uses the same seed, so the report has no estimate of how accuracy varies between
   seeds.
 - **The default setting is not equal for both frameworks.** torch starts 16 threads and OpenBLAS 22. Compare the
@@ -531,8 +565,8 @@ What DiffCore itself cannot do is in [LIMITATIONS.md](LIMITATIONS.md).
 - **The engine costs about 4.84 to 5.08 µs per graph node** for build plus backward, at any depth measured. That
   dominates for small tensors. Even so, DiffCore's forward plus backward is faster than torch's in 7 of 18 op cells
   at 1 thread.
-- **Leaving the thread count unset hurts DiffCore**, most of all for the CNN (1.94 times the 1-thread epoch). Set
-  `OPENBLAS_NUM_THREADS` before starting Python.
+- **Leaving the thread count unset can hurt DiffCore**: an epoch takes 1.20 (MLP) and 1.94 (CNN) times as long as at
+  1 thread. Set `OPENBLAS_NUM_THREADS` before starting Python.
 - **The optimizers converge.** 11 of 12 runs reach their threshold, and the exception is the expected effect of
   weight decay.
 
@@ -545,7 +579,8 @@ pip install -e ".[dev,viz,bench,ref]"
 scripts/run_final_measurements.sh
 ```
 
-This report, from the committed raw files, without measuring anything:
+This report, from the committed raw files, without measuring anything. It reads the newest run listed in
+`docs/results/final_run.txt`; `--results DIR` names another one:
 
 ```bash
 python scripts/make_benchmark_report.py
@@ -562,7 +597,8 @@ The benchmark steps of the final run, as recorded in the manifest:
 | `mnist_compare_mlp` | `.venv/bin/python benchmarks/mnist_compare.py --model mlp --threads both --runs 3 --epochs 5 --out benchmarks/results/<stamp>-final/mnist_compare_mlp` | 100.2 |
 | `mnist_compare_cnn` | `.venv/bin/python benchmarks/mnist_compare.py --model cnn --threads both --runs 3 --epochs 5 --out benchmarks/results/<stamp>-final/mnist_compare_cnn` | 1,388.9 |
 
-The run also regenerated the plots of the examples. Those are not benchmarks and are not reported here.
+The run also ran every example, which regenerated their plots. Of those, this report uses only the settings and
+accuracies of the two [MNIST examples](#final-example-runs-tuned-settings).
 
 ## Raw files
 
@@ -575,11 +611,13 @@ These are the ones it read numbers from, besides `manifest.json`:
 | `autograd_overhead/autograd_overhead_threads-default.json` | `7bfd4a6d5c48970d7bd87bb20a280aabcb282fbb2d1959f07ae214d9ce85d66d` |
 | `grad_accuracy/grad_accuracy_threads-1.json` | `621ac004bdef59aa15b2296d560d0bf61d328a154e7573d06ae83af9c633cbd9` |
 | `grad_accuracy/grad_accuracy_threads-default.json` | `e7b15ea1dd423b434c94f1352aa301b4f5b4ba762cc301f3521ea05e0934674f` |
+| `mnist_cnn/record.json` | `e3ecaf3f5523fe96346bbd40c9bec9e9342400fca83d189dc9911d4c791d3288` |
 | `mnist_compare_cnn/mnist_compare_threads-1.json` | `6ffcda9fd093a3ca15b9d033484c50dcba7a3e68db79a623c8dfcd2dabdd5721` |
 | `mnist_compare_cnn/mnist_compare_threads-default.json` | `48525e0d5d72c8a7164fa6552d405c2d787c303b81b8d7c2fb200a4f6ff33c0b` |
 | `mnist_compare_mlp/mnist_compare_threads-1.json` | `9a141f0c5824e42ed74b25d55c25594f6206bf910bfaca27fce85b7e68fa31a0` |
 | `mnist_compare_mlp/mnist_compare_threads-default.json` | `dd1c8f0c14a38e39348c32339662b0b140140d817545f10dc2d326e38cbbdbc6` |
 | `mnist_mlp/logits.npy` | `ae3c748280a872c18dcdcbcc2e9ceebd3b249b6feb5de46d01e55ba07b2f104a` |
+| `mnist_mlp/record.json` | `c981d5b1bbb41fedeef12e9fa9a1e69db321c2f60ebb89507bbf9b52e2a6d7de` |
 | `ops/ops_threads-1.json` | `d01375e2d6fcda178ae8950038a6ce1979fcb6ab65ddb8fc64817276ebf704e6` |
 | `ops/ops_threads-default.json` | `d7e6a95a8aed751797ed9ee5f978f156e2547932d53dbba5b901ee5bffd09a87` |
 | `optimizers/optimizers_threads-1.json` | `cfbfff0bf184713046c828bc304830d990c9556f1063cc589b4bfa80c4c6029f` |

@@ -3,8 +3,9 @@
     python scripts/make_benchmark_report.py [--results DIR] [--out FILE] [--images DIR]
         [--no-charts]
 
-It measures nothing. It reads the latest complete ``benchmarks/results/<stamp>-final/`` and the
-thread diagnosis of D105, and nothing else. Before any file is used, all of them are checked:
+It measures nothing. It reads one complete ``benchmarks/results/<stamp>-final/`` and the thread
+diagnosis of D105. ``--results`` names the folder; the default is the newest one listed in
+``docs/results/final_run.txt``. Before any file is used, all of them are checked:
 
 * every raw file must have the SHA-256 that ``manifest.json`` records, and none may be missing;
 * the thread diagnosis is older than the final run and not in its manifest, so its SHA-256 is
@@ -15,7 +16,11 @@ If a check fails, the script exits with an error and writes nothing.
 
 No result is typed into the text: numbers are formatted from the raw data. A sentence that states a
 direction or a pattern goes through :func:`claim`, which stops the script when the data do not
-support it. The same raw files always give the same report, byte for byte (tests/integration/
+support it. Where two outcomes are both plausible, such as epochs that slow down on a hot or
+battery-powered laptop, the text follows the data. Runs from before D108 used one seed and
+recorded no OpenBLAS thread count, timing constants or temperatures; the report then says so.
+
+The same raw files always give the same report, byte for byte (tests/integration/
 test_benchmark_report.py). The charts need matplotlib (the ``viz`` extra); ``--no-charts`` writes
 only the text. The bytes of a PNG also depend on the matplotlib version.
 """
@@ -41,6 +46,7 @@ sys.path.insert(0, str(ROOT / "benchmarks"))
 from _bench import WARMUP  # noqa: E402  (the warm-up count is code, not a result)
 
 RESULTS = ROOT / "benchmarks" / "results"
+FINAL_RUN = ROOT / "docs" / "results" / "final_run.txt"
 REPORT = ROOT / "docs" / "BENCHMARK_RESULTS.md"
 IMAGES = ROOT / "docs" / "images" / "bench"
 THREADS = ROOT / "docs" / "results" / "threads" / "20261223T132044Z.json"
@@ -57,6 +63,7 @@ OPS_COLUMNS = {
     "torch_forward": "torch forward",
     "torch_forward_backward": "torch forward + backward",
 }
+CPU_ZONES = ("x86_pkg_temp", "TCPU", "k10temp", "acpitz")  # thermal zones, best first
 
 
 class ReportError(Exception):
@@ -71,11 +78,17 @@ def claim(supported: bool, text: str) -> str:
 
 
 # --------------------------------------------------------------------------- raw files
-def latest_results(folder: Path = RESULTS) -> Path:
-    runs = sorted(folder.glob("*-final"))
-    if not runs:
-        raise ReportError(f"no final run in {folder}")
-    return runs[-1]
+def final_run(pointer: Path = FINAL_RUN, folder: Path = RESULTS) -> Path:
+    """The newest run that ``pointer`` lists: one folder name per line, ``#`` starts a comment."""
+    try:
+        lines = pointer.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ReportError(f"cannot read {pointer}: {exc.strerror}") from exc
+    names = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    wrong = [name for name in names if not name.endswith("-final") or "/" in name]
+    if wrong or not names:
+        raise ReportError(f"{pointer} must list <stamp>-final folders, one per line, got {wrong}")
+    return folder / max(names)  # the names start with a UTC time stamp
 
 
 class Raw:
@@ -135,9 +148,21 @@ class Raw:
             raise ReportError(f"{name} was run with threads={record['threads']}")
         return record["results"]
 
+    def threads_recorded(self) -> bool:
+        """Whether the run recorded its OpenBLAS thread count (since step 7c)."""
+        environment = self._record("ops/ops_threads-1.json")["environment"]
+        return environment["threads"].get("openblas_num_threads") is not None
+
     def torch_threads(self, mode: str) -> int:
         name = f"ops/ops_threads-{mode}.json"
         return self._record(name)["environment"]["threads"]["torch_num_threads"]
+
+    def openblas_threads(self, mode: str) -> int:
+        """As recorded, or else what the thread diagnosis measured on this machine."""
+        if self.threads_recorded():
+            name = f"ops/ops_threads-{mode}.json"
+            return self._record(name)["environment"]["threads"]["openblas_num_threads"]
+        return 1 if mode == "1" else thread_rows(self, "mlp")[-1]["openblas_threads"]
 
     def mnist(self, model: str, mode: str) -> dict[str, Any]:
         return self.benchmark(f"mnist_compare_{model}", mode)
@@ -147,9 +172,29 @@ class Raw:
         content = io.BytesIO(self._use("mnist_mlp/logits.npy"))
         return len(np.load(content, allow_pickle=False))
 
+    def example(self, model: str) -> dict[str, Any]:
+        """Settings and accuracies of the final ``examples/mnist_<model>.py --docs`` run."""
+        name = f"mnist_{model}"
+        step = next(s for s in self.manifest["steps"] if s["name"] == name)
+        if not step["command"].endswith(f"examples/{name}.py --docs"):
+            raise ReportError(f"{name} was not a full --docs run: {step['command']}")
+        record = json.loads(self._use(f"{name}/record.json"))
+        extra = record["extra"]
+        if (
+            extra["data"] != "MNIST"
+            or extra["limit"] is not None
+            or extra["logits_split"] != "test"
+        ):
+            raise ReportError(f"{name}/record.json is a development run")
+        result = extra["cnn"] if model == "cnn" else extra
+        accuracies = {key: result[key] for key in ("val_accuracy", "test_accuracy")}
+        settings = record["hyperparameters"]
+        return settings | accuracies | {"seed": record["seed"], "threads": step["threads"]}
+
     @property
     def default_label(self) -> str:
-        return f"default ({self.manifest['environment']['cpu_count']['logical']} threads)"
+        counts = self.openblas_threads("default"), self.torch_threads("default")
+        return "default (OpenBLAS {}, torch {} threads)".format(*counts)
 
     def mode_label(self, mode: str) -> str:
         return "1 thread" if mode == "1" else self.default_label
@@ -267,6 +312,41 @@ def accuracy(raw: Raw, model: str, mode: str, framework: str) -> float:
     return statistics.mean(raw.mnist(model, mode)["summary"][framework]["test_accuracy"]["samples"])
 
 
+def seeds(raw: Raw) -> list[int] | None:
+    """The seed of each comparison run, or None for a run from when all of them shared one."""
+    found = {tuple(raw.mnist(m, mode).get("seeds", ())) for m in MODELS for mode in MODES}
+    claim(len(found) == 1, "every comparison uses the same seeds")
+    return list(found.pop()) or None
+
+
+def run_accuracies(raw: Raw, model: str, mode: str, framework: str) -> list[float]:
+    """Test accuracy of each comparison run, in run order."""
+    rows = [r for r in raw.mnist(model, mode)["timing_runs"] if r["framework"] == framework]
+    return [r["test_accuracy"] for r in sorted(rows, key=lambda r: r["run_index"])]
+
+
+def seed_spread(raw: Raw, mode: str) -> float:
+    """The largest accuracy range over the runs of one model and framework."""
+    ranges = [run_accuracies(raw, m, mode, f) for m in MODELS for f in FRAMEWORKS]
+    return max(max(a) - min(a) for a in ranges)
+
+
+def epoch_drift(raw: Raw, mode: str) -> list[float]:
+    """Time of the last epoch over the first, for every timing run."""
+    return [
+        r["epoch_time_s"][-1] / r["epoch_time_s"][0]
+        for m in MODELS
+        for r in raw.mnist(m, mode)["timing_runs"]
+    ]
+
+
+def cpu_zone(raw: Raw) -> str | None:
+    """The best CPU temperature that every step of the run recorded."""
+    states = [s.get(k) or {} for s in raw.manifest["steps"] for k in ("cpu_start", "cpu_end")]
+    zones = [set(state.get("temperature_c") or {}) for state in states]
+    return next((z for z in CPU_ZONES if all(z in zone for zone in zones)), None)
+
+
 def worst(ops: dict[str, Any], dtype: str, pair: str, key: str = "max_rel") -> tuple[str, float]:
     name = max(ops, key=lambda op: ops[op][dtype][pair][key])
     return name, ops[name][dtype][pair][key]
@@ -321,7 +401,13 @@ def headline(raw: Raw) -> list[str]:
             )
         claim(dc["params"] == torch["params"], "both frameworks train the same parameters")
     lines += table(
-        ("Model", "Test accuracy", "Time per epoch, s", "Parameters", "Peak training RSS, MiB"),
+        (
+            "Model",
+            "Comparison test accuracy",
+            "Time per epoch, s",
+            "Parameters",
+            "Peak training RSS, MiB",
+        ),
         rows,
     )
     mlp, cnn = (epoch_ratio(raw, model, "1") for model in MODELS)
@@ -329,6 +415,13 @@ def headline(raw: Raw) -> list[str]:
         f"A DiffCore epoch takes {sig(mlp)} times as long as a torch epoch for the MLP and",
         f"{sig(cnn)} times as long for the CNN. Peak RSS is mostly the interpreter, the libraries",
         "and the data set, not training: see [memory](#memory).",
+    )
+    lines += para(
+        "The accuracies above come from the comparison with torch, which trains every model for",
+        f"{raw.mnist('mlp', '1')['epochs']} epochs. The final example runs, whose number of epochs",
+        "is tuned too, reach a test accuracy of",
+        joined([f"{raw.example(m)['test_accuracy']:.4f} ({m.upper()})" for m in MODELS])
+        + ": see [final example runs](#final-example-runs-tuned-settings).",
     )
     return lines
 
@@ -384,23 +477,47 @@ def environment(raw: Raw) -> list[str]:
                 "Power profile, CPU governor",
                 f"{machine['power_profile']}, {joined(machine['cpu_governor'])}",
             ),
-            ("Checks overridden (`--force`)", "yes" if start["forced"] else "none"),
+            ("Checks overridden (`--force`)", "; ".join(start["overridden"]) or "none"),
         ],
         left=2,
     )
     if machine["ac_power_online"] is False:
         lines += para(
-            "**The run started on battery.** `scripts/run_final_measurements.sh` asks for AC",
-            "power, prints a warning without it and continues. The results are reported as "
-            "measured.",
-            "Battery power can limit the clock speed, so absolute times may differ on AC power.",
-            "Both frameworks ran under the same conditions.",
+            "**The run started on battery.**",
+            "`scripts/run_final_measurements.sh` refuses that, and `--force` overrode it."
+            if start["overridden"]
+            else "`scripts/run_final_measurements.sh` only printed a warning at the time; it now "
+            "refuses to start without AC power.",
+            "The results are reported as measured. Battery power can limit the clock speed, so",
+            "absolute times may differ on AC power. Both frameworks ran under the same conditions.",
         )
+    lines += cpu_states(raw)
     base = f"../benchmarks/results/{raw.name}"
     lines += para(
         f"Source: [`manifest.json`]({base}/manifest.json) (SHA-256 `{raw.manifest_sha256}`)."
     )
     return lines
+
+
+def cpu_states(raw: Raw) -> list[str]:
+    """Temperature and clock speed around each step, if the run recorded them."""
+    steps, zone = raw.manifest["steps"], cpu_zone(raw)
+    speeds = all((s.get(k) or {}).get("mhz") for s in steps for k in ("cpu_start", "cpu_end"))
+    if zone is None and not speeds:
+        return para("CPU temperature and clock speed during the run were not recorded.")
+    columns: dict[str, Callable[[dict[str, Any]], str]] = {}
+    for key, moment in (("cpu_start", "before"), ("cpu_end", "after")):
+        if zone is not None:
+            columns[f"°C {moment}"] = lambda s, k=key: f"{s[k]['temperature_c'][zone]:.0f}"
+        if speeds:
+            columns[f"Median MHz {moment}"] = lambda s, k=key: f"{s[k]['mhz']['median']:,.0f}"
+    lines = para(
+        "The CPU before and after each step"
+        + (f" (thermal zone `{zone}`)" if zone else "")
+        + ". No step runs at these moments, so the clock speeds are not those during a step.",
+    )
+    rows = [(f"`{s['name']}`", *(cell(s) for cell in columns.values())) for s in steps]
+    return lines + table(("Step", *columns), rows)
 
 
 def methodology(raw: Raw) -> list[str]:
@@ -415,6 +532,17 @@ def methodology(raw: Raw) -> list[str]:
         "every comparison has the same number of runs",
     )
     manifest = raw.manifest
+    warmup = manifest.get("timing_constants", {}).get("WARMUP", WARMUP)
+    used = seeds(raw)
+    for mode in MODES:
+        settings = {
+            (t["openblas_num_threads"], t["torch_num_threads"])
+            for m in MODELS
+            for r in (*raw.mnist(m, mode)["timing_runs"], *raw.mnist(m, mode)["memory_runs"])
+            if (t := r.get("threads")) is not None
+        }
+        allowed = {(raw.openblas_threads(mode), t) for t in (raw.torch_threads(mode), None)}
+        claim(settings <= allowed, f"every worker ran with the thread counts of {mode}")
     untouched = len(manifest["starts"]) == 1 and not any(
         "earlier_attempts" in step for step in manifest["steps"]
     )
@@ -424,11 +552,15 @@ def methodology(raw: Raw) -> list[str]:
             "**Threads.** Every benchmark runs in two fresh processes: one with `OMP_NUM_THREADS`, "
             "`OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS` and `torch.set_num_threads` at 1, and one "
             "with none of them set. The 1-thread numbers are the headline. The other setting is "
-            "labelled "
-            f'"{raw.default_label}", after the number of threads OpenBLAS starts for NumPy and '
-            f"DiffCore. torch chooses its own default, which was {raw.torch_threads('default')} "
-            "threads here.",
-            f"**Warm-up.** {WARMUP} untimed runs come before every timed cell of the op and "
+            f'labelled "{raw.default_label}": OpenBLAS serves NumPy and DiffCore, and each library '
+            "chooses its own default. "
+            + (
+                "Both counts were read from the libraries in every run."
+                if raw.threads_recorded()
+                else "The torch count was recorded in the run. The OpenBLAS count was not: it is "
+                "the one that the [thread diagnosis](#blas-threads) measured on this machine."
+            ),
+            f"**Warm-up.** {warmup} untimed runs come before every timed cell of the op and "
             "autograd benchmarks (`WARMUP` in `benchmarks/_bench.py`). MNIST training has no "
             "warm-up: the first epoch counts.",
             f"**Repeats.** Op cells are the median of {ops['repeat']} `timeit` repeats, each with "
@@ -449,7 +581,13 @@ def methodology(raw: Raw) -> list[str]:
             "can be missed, so the sampled maximum is a lower bound.",
             "**Equal conditions.** In the MNIST comparison both frameworks start from the same "
             "weights and see the same batches in the same order. The driver compares SHA-256 "
-            "hashes of both in every process and stops on a difference (D101).",
+            "hashes of both in every process and stops on a difference (D101). "
+            + (
+                f"Each run has its own seed ({joined([str(v) for v in used])}), the same for both "
+                "frameworks, for the weights and the batch order (D108)."
+                if used
+                else "All runs used one seed."
+            ),
             claim(
                 untouched,
                 "**No selection.** The run was started once and no step was repeated. Every "
@@ -493,7 +631,7 @@ def ops_section(raw: Raw) -> list[str]:
     by_backward = {
         n: (c["dc_forward_backward"] - c["dc_forward"]) / c["numpy"] for n, c in cells.items()
     }
-    odd = [n for n in ("mul large", "relu large") if by_backward[n] > 10]
+    odd = [n for n in cells if n.endswith(" large") and by_backward[n] > 10]
     noisy = [
         f"`{name}` at {raw.mode_label(mode)}"
         for mode in MODES
@@ -510,14 +648,7 @@ def ops_section(raw: Raw) -> list[str]:
             f"({joined([f'`{n}`' for n in faster])}).",
             f"For matrix products the ratio is {span(matmul)}: the time is spent in BLAS.",
             "The largest ratios are " + joined([f"`{n}` ({sig(ratio[n])})" for n in slowest]) + ".",
-            claim(
-                len(odd) == 2,
-                "The backward pass of `mul large` and `relu large` costs "
-                + joined([f"{sig(by_backward[n])}" for n in ("mul large", "relu large")])
-                + " times the NumPy forward operation, far more than the arithmetic explains. "
-                "These benchmarks do not show the cause. This is a real cost, and a candidate for "
-                "profiling.",
-            ),
+            *slow_backward(odd, by_backward),
             claim(
                 all(c["dc_forward"] < c["dc_no_grad"] for n, c in cells.items() if n in small),
                 "On small tensors the `no_grad` column is slower than the forward pass that "
@@ -533,6 +664,23 @@ def ops_section(raw: Raw) -> list[str]:
             "differences of that size at this setting are noise that the IQR does not capture.",
         )
     return lines + source(raw, *both("ops"))
+
+
+def slow_backward(odd: list[str], by_backward: dict[str, float]) -> list[str]:
+    """The large ops whose backward costs over 10 times the NumPy forward operation."""
+    if not odd:
+        return []
+    return [
+        claim(
+            set(odd) <= {"mul large", "relu large"},  # what scripts/backward_profile.py measured
+            f"The backward pass of {joined([f'`{n}`' for n in odd])} costs "
+            f"{joined([sig(by_backward[n]) for n in odd])} times the NumPy forward operation. A "
+            "separate profile looked into this. `mul` spends much of its time on page faults, "
+            "because the freed arrays go back to the system after every call, and `relu` on "
+            "mispredicted branches in `np.where`. See [LIMITATIONS.md]"
+            "(LIMITATIONS.md#backward-of-large-element-wise-operations).",
+        )
+    ]
 
 
 def shape_of(results: dict[str, Any], size: str) -> str:
@@ -808,10 +956,12 @@ def mnist_section(raw: Raw) -> list[str]:
         f"and are tested once on the {n_test:,} test images. The MLP is the model of",
         f"`examples/mnist_mlp.py` (learning rate {settings['mlp']['lr']:g}, batch",
         f"{settings['mlp']['batch_size']}) and the CNN that of `examples/mnist_cnn.py` (learning",
-        f"rate {settings['cnn']['lr']:g}, batch {settings['cnn']['batch_size']}).",
+        f"rate {settings['cnn']['lr']:g}, batch {settings['cnn']['batch_size']}). Test accuracies",
+        "are in two tables of their own: [parity check](#parity-check-comparison-with-torch) and",
+        "[final example runs](#final-example-runs-tuned-settings).",
     )
     lines += para(
-        f"Accuracy, loss and total time are the mean of {runs} runs (smallest–largest). Time per",
+        f"Loss and total time are the mean of {runs} runs (smallest–largest). Time per",
         f"epoch is the median of all {runs * epochs} epochs (Q1–Q3). Memory is the median of "
         f"{runs} separate runs.",
     )
@@ -834,10 +984,6 @@ def mnist_section(raw: Raw) -> list[str]:
         ]
         rows = [
             ("Parameters", *(f"{c['params']:,}" for c in columns)),
-            (
-                "Test accuracy",
-                *(mean_range(c["test_accuracy"]["samples"], "{:.4f}".format) for c in columns),
-            ),
             (
                 "Final training loss",
                 *(mean_range(c["final_train_loss"]["samples"], "{:.5f}".format) for c in columns),
@@ -866,67 +1012,12 @@ def mnist_section(raw: Raw) -> list[str]:
         ]
         header = [f"{model.upper()}, {NAMES[f]}" for model in MODELS for f in FRAMEWORKS]
         lines += table(("Metric", *header), rows)
-        if mode == "default":
-            lines += para(
-                "The label counts OpenBLAS threads. torch ran with its own default of",
-                f"{raw.torch_threads(mode)} threads.",
-            )
     lines += image(
         "mnist_epoch_time.png",
         "Median time per epoch of DiffCore and torch for both models and both thread settings",
     )
-    lines += ["### Accuracy", ""]
-    samples = {
-        (m, mode, f): raw.mnist(m, mode)["summary"][f]["test_accuracy"]["samples"]
-        for m in MODELS
-        for mode in MODES
-        for f in FRAMEWORKS
-    }
-    repeatable = all(len(set(s)) == 1 for s in samples.values())
-    acc = {key: statistics.mean(s) for key, s in samples.items()}
-    between = [
-        abs(acc[m, mode, "diffcore"] - acc[m, mode, "torch"]) * n_test
-        for m in MODELS
-        for mode in MODES
-    ]
-    within = [
-        abs(acc[m, "1", f] - acc[m, "default", f]) * n_test for m in MODELS for f in FRAMEWORKS
-    ]
-    losses = {
-        m: [raw.mnist(m, "1")["summary"][f]["final_train_loss"]["median"] for f in FRAMEWORKS]
-        for m in MODELS
-    }
-    lines += bullets(
-        [
-            claim(
-                repeatable,
-                f"**The spread over the {runs} runs is exactly zero.** All runs use the same seed, "
-                "and both frameworks repeat themselves exactly at a fixed thread setting. The "
-                "spread therefore shows determinism. It says nothing about how accuracy varies "
-                "between seeds, which was not measured.",
-            ),
-            claim(
-                max(between) < max(within),
-                "At the same thread setting the two frameworks differ by at most "
-                f"{max(between):.0f} of {n_test:,} test images. Changing only the number of "
-                f"threads moves one framework by up to {max(within):.0f} images, most likely "
-                "because sums are then rounded in another order. The accuracy differences between "
-                "the frameworks are within that noise.",
-            ),
-            "At 1 thread the final training losses are "
-            + joined([f"{a:.5f} and {b:.5f} for the {m.upper()}" for m, (a, b) in losses.items()])
-            + " (DiffCore and torch).",
-        ]
-    )
+    lines += parity_check(raw, n_test) + example_runs(raw)
     lines += ["### Time", ""]
-    drift = {
-        mode: [
-            r["epoch_time_s"][-1] / r["epoch_time_s"][0]
-            for m in MODELS
-            for r in raw.mnist(m, mode)["timing_runs"]
-        ]
-        for mode in MODES
-    }
     lines += bullets(
         [
             "At 1 thread a DiffCore epoch takes "
@@ -943,15 +1034,7 @@ def mnist_section(raw: Raw) -> list[str]:
                 ]
             )
             + ". See [threads](#blas-threads).",
-            claim(
-                min(drift["default"]) > 1,
-                f"**Epochs get slower within a run.** At the default setting the last epoch took "
-                f"{span(drift['default'])} times as long as the first, in all "
-                f"{len(drift['default'])} runs of both frameworks. At 1 thread the range is "
-                f"{span(drift['1'])}. Heat or the battery's power limit could cause this, but "
-                "neither was recorded. The default-setting times therefore depend on how long the "
-                "run is.",
-            ),
+            drift_text(raw),
         ]
     )
     lines += ["### Memory", ""]
@@ -1011,7 +1094,154 @@ def mnist_section(raw: Raw) -> list[str]:
         )
     lines += bullets(items)
     names = [n for m in MODELS for n in both(f"mnist_compare_{m}", "mnist_compare")]
+    names += [f"mnist_{m}/record.json" for m in MODELS]
     return lines + source(raw, *names, "mnist_mlp/logits.npy")
+
+
+def parity_check(raw: Raw, n_test: int) -> list[str]:
+    """Test accuracy of every comparison run, DiffCore against torch."""
+    used = seeds(raw)
+    pairs = [(m, f) for m in MODELS for f in FRAMEWORKS]
+    acc = {(m, mode, f): run_accuracies(raw, m, mode, f) for m, f in pairs for mode in MODES}
+    runs = len(acc["mlp", "1", "diffcore"])
+    lines = ["### Parity check (comparison with torch)", ""]
+    lines += para(
+        "Test accuracy of every comparison run. The question is whether DiffCore and torch reach",
+        "the same result from the same start, not how good the model can get.",
+        "Within a row both frameworks share the seed, the initial weights and the batch order."
+        if used
+        else "All rows use one seed, so within a thread setting they repeat one experiment.",
+    )
+    rows = []
+    for mode in MODES:
+        for i in range(runs):
+            run = f"seed {used[i]}" if used else f"run {i}"
+            cells = (f"{acc[m, mode, f][i]:.4f}" for m, f in pairs)
+            rows.append((raw.mode_label(mode), run, *cells))
+        cells = (mean_range(acc[m, mode, f], "{:.4f}".format) for m, f in pairs)
+        rows.append((raw.mode_label(mode), "mean (range)", *cells))
+    header = [f"{m.upper()}, {NAMES[f]}" for m, f in pairs]
+    lines += table(("Threads", "Seed" if used else "Run", *header), rows, left=2)
+
+    def images(a: float, b: float) -> int:
+        return round(abs(a - b) * n_test)
+
+    mean = {key: statistics.mean(values) for key, values in acc.items()}
+    between = [images(mean[m, k, "diffcore"], mean[m, k, "torch"]) for m in MODELS for k in MODES]
+    by_threads = [
+        images(a, b)
+        for m, f in pairs
+        for a, b in zip(acc[m, "1", f], acc[m, "default", f], strict=True)
+    ]
+    rounding = "most likely because sums are then rounded in another order"
+    if used:
+        spread = [images(max(a), min(a)) for a in acc.values()]
+        by_seed = [
+            images(a, b)
+            for m in MODELS
+            for k in MODES
+            for a, b in zip(acc[m, k, "diffcore"], acc[m, k, "torch"], strict=True)
+        ]
+        inside = max(between) <= max(spread)
+        items = [
+            f"**Between seeds.** Over the {runs} seeds, the accuracy of one model in one framework "
+            f"varies by {min(spread)} to {max(spread)} of {n_test:,} test images. {runs} seeds "
+            "give a rough range, not a confidence interval.",
+            f"**Between frameworks.** With the same seed they differ by {min(by_seed)} to "
+            f"{max(by_seed)} images. The means over the seeds differ by at most {max(between)}, "
+            + ("which is within" if inside else "which is more than")
+            + " the largest range between seeds.",
+            "**Between thread settings.** Changing only the number of threads moves one framework "
+            f"by up to {max(by_threads)} images at the same seed, {rounding}.",
+        ]
+    else:
+        items = [
+            claim(
+                all(len(set(a)) == 1 for a in acc.values()),
+                f"**The spread over the {runs} runs is exactly zero.** All runs use the same seed, "
+                "and both frameworks repeat themselves exactly at a fixed thread setting. The "
+                "spread therefore shows determinism. It says nothing about how accuracy varies "
+                "between seeds, which was not measured.",
+            ),
+            claim(
+                max(between) < max(by_threads),
+                "At the same thread setting the two frameworks differ by at most "
+                f"{max(between)} of {n_test:,} test images. Changing only the number of threads "
+                f"moves one framework by up to {max(by_threads)} images, {rounding}. The accuracy "
+                "differences between the frameworks are within that noise.",
+            ),
+        ]
+    losses = {
+        m: [
+            statistics.mean(raw.mnist(m, "1")["summary"][f]["final_train_loss"]["samples"])
+            for f in FRAMEWORKS
+        ]
+        for m in MODELS
+    }
+    items.append(
+        "At 1 thread the final training losses are "
+        + joined([f"{a:.5f} and {b:.5f} for the {m.upper()}" for m, (a, b) in losses.items()])
+        + f" (DiffCore and torch{', means over the seeds' if used else ''})."
+    )
+    return lines + bullets(items)
+
+
+def example_runs(raw: Raw) -> list[str]:
+    """Accuracy of the two MNIST examples, which run after the benchmarks."""
+    lines = ["### Final example runs (tuned settings)", ""]
+    lines += para(
+        "`examples/mnist_mlp.py --docs` and `examples/mnist_cnn.py --docs`, DiffCore only. A sweep",
+        "on the validation split chose the learning rate and the number of epochs. Each example",
+        "trains once and evaluates the test split once, after training. These are the accuracies",
+        "to quote for the examples. They come from one run each, so they have no spread.",
+    )
+    rows = []
+    for model in MODELS:
+        run = raw.example(model)
+        rows.append(
+            (
+                f"`mnist_{model}`",
+                f"{run['lr']:g}",
+                str(run["batch_size"]),
+                str(run["epochs"]),
+                str(run["seed"]),
+                run["threads"],
+                f"{run['val_accuracy']:.4f}",
+                f"{run['test_accuracy']:.4f}",
+            )
+        )
+    header = ("Example", "Learning rate", "Batch", "Epochs", "Seed", "Threads")
+    return lines + table((*header, "Validation accuracy", "Test accuracy"), rows)
+
+
+def drift_text(raw: Raw) -> str:
+    """Whether epochs get slower within a run, and what is known about the cause."""
+    drift, zone = {mode: epoch_drift(raw, mode) for mode in MODES}, cpu_zone(raw)
+    ranges = f"{span(drift['default'])} times as long as the first"
+    if min(drift["default"]) <= 1:
+        return (
+            f"**Epoch times within a run.** At the default setting the last epoch took {ranges}, "
+            f"at 1 thread {span(drift['1'])} times. No slowdown is common to all "
+            f"{len(drift['default'])} default runs."
+        )
+    if zone is None:
+        cause = "Heat or the battery's power limit could cause this, but neither was recorded."
+    else:
+        steps = {s["name"]: s for s in raw.manifest["steps"]}
+        ends = [
+            f"{steps[f'mnist_compare_{m}']['cpu_end']['temperature_c'][zone]:.0f} °C ({m.upper()})"
+            for m in MODELS
+        ]
+        cause = (
+            f"Heat is a possible cause: the CPU was at {joined(ends)} when the comparisons ended. "
+            "Nothing was measured during the epochs, so this is not established."
+        )
+    return (
+        f"**Epochs get slower within a run.** At the default setting the last epoch took {ranges}, "
+        f"in all {len(drift['default'])} runs of both frameworks. At 1 thread the range is "
+        f"{span(drift['1'])}. {cause} The default-setting times therefore depend on how long the "
+        "run is."
+    )
 
 
 def threads_section(raw: Raw) -> list[str]:
@@ -1030,8 +1260,8 @@ def threads_section(raw: Raw) -> list[str]:
     lines = ["## BLAS threads", ""]
     lines += para(
         f"With no thread variable set, OpenBLAS starts one thread per logical CPU, {logical} here,",
-        "and DiffCore trains more slowly than with one thread. `scripts/thread_scaling.py` looked",
-        "into this before the final run (D105).",
+        "and DiffCore can then train more slowly than with one thread.",
+        "`scripts/thread_scaling.py` looked into this before the final run (D105).",
     )
     lines += para(
         claim(
@@ -1104,19 +1334,7 @@ def threads_section(raw: Raw) -> list[str]:
                 f"threads) they had {min(switches['pcores'])} to {max(switches['pcores'])}, and "
                 f"the median epoch took {pcores['epoch_median_s'] * 1e3:.0f} ms.",
             ),
-            claim(
-                all(default_ratio(raw, m, "diffcore") > 1 for m in MODELS),
-                "**The final run shows the same direction on a quiet machine.** There the default "
-                "setting takes "
-                + joined(
-                    [
-                        f"{sig(default_ratio(raw, m, 'diffcore'))} times ({m.upper()})"
-                        for m in MODELS
-                    ]
-                )
-                + " as long as 1 thread in DiffCore. So the slowdown does not need a machine as "
-                "busy as in the diagnostic run. The final run did not measure its cause.",
-            ),
+            threads_in_final_run(raw),
         ]
     )
     return lines + para(
@@ -1126,19 +1344,36 @@ def threads_section(raw: Raw) -> list[str]:
     )
 
 
+def threads_in_final_run(raw: Raw) -> str:
+    """Whether the final run repeats the slowdown of the diagnosis."""
+    ratios = {m: default_ratio(raw, m, "diffcore") for m in MODELS}
+    slower = [m.upper() for m in MODELS if ratios[m] > 1]
+    numbers = joined([f"{sig(ratios[m])} times ({m.upper()})" for m in MODELS])
+    text = f"There the default setting takes {numbers} as long as 1 thread in DiffCore."
+    if len(slower) == len(MODELS):
+        return (
+            f"**The final run shows the same direction on a quiet machine.** {text} So the "
+            "slowdown does not need a machine as busy as in the diagnostic run. The final run did "
+            "not measure its cause."
+        )
+    repeated = f"only for the {slower[0]}" if slower else "for neither model"
+    return f"**The final run shows the slowdown {repeated}.** {text}"
+
+
 def limitations(raw: Raw) -> list[str]:
-    machine = raw.manifest["starts"][0]["machine"]
+    machine, used = raw.manifest["starts"][0]["machine"], seeds(raw)
     items = [
         "**One machine.** All numbers come from one laptop with a hybrid CPU. Ratios may differ on "
         "other hardware, BLAS libraries and torch versions.",
-        "**One seed.** Every MNIST run uses the same seed, so the report has no estimate of how "
-        "accuracy varies between seeds.",
+        f"**{len(used)} seeds.** The MNIST comparison shows a range over few seeds, not a "
+        "distribution, and the final example runs use one seed each."
+        if used
+        else "**One seed.** Every MNIST run uses the same seed, so the report has no estimate of "
+        "how accuracy varies between seeds.",
         "**The default setting is not equal for both frameworks.** torch starts "
         f"{raw.torch_threads('default')} threads and OpenBLAS "
-        f"{raw.manifest['environment']['cpu_count']['logical']}. Compare the frameworks at 1 "
+        f"{raw.openblas_threads('default')}. Compare the frameworks at 1 "
         "thread.",
-        "**Epoch times drift** at the default setting, so its medians depend on the length of the "
-        "run.",
         "**RSS is a lower bound** on the peak, and most of it is not training memory.",
         "**Microbenchmarks are narrow.** They use one or two sizes per op, float32 and C-ordered "
         "inputs, and the IQR shows only the noise within one process.",
@@ -1148,8 +1383,12 @@ def limitations(raw: Raw) -> list[str]:
         "**Optimizer runtimes** are single measurements.",
     ]
     if machine["ac_power_online"] is False:
+        items.insert(1, "**Battery power.** The run started on battery, not on AC power.")
+    if min(epoch_drift(raw, "default")) > 1:
         items.insert(
-            1, "**Battery power.** The run started on battery, against the script's advice."
+            -4,
+            "**Epoch times drift** at the default setting, so its medians depend on the length of "
+            "the run.",
         )
     lines = ["## Limitations", "", *bullets(items)]
     return lines + para("What DiffCore itself cannot do is in [LIMITATIONS.md](LIMITATIONS.md).")
@@ -1167,7 +1406,10 @@ def reproduction(raw: Raw) -> list[str]:
         "```",
         "",
     ]
-    lines += para("This report, from the committed raw files, without measuring anything:")
+    lines += para(
+        "This report, from the committed raw files, without measuring anything. It reads the",
+        "newest run listed in `docs/results/final_run.txt`; `--results DIR` names another one:",
+    )
     lines += ["```bash", "python scripts/make_benchmark_report.py", "```", ""]
     lines += para("The benchmark steps of the final run, as recorded in the manifest:")
     lines += table(
@@ -1183,10 +1425,26 @@ def reproduction(raw: Raw) -> list[str]:
         left=2,
     )
     lines += para(
-        "The run also regenerated the plots of the examples. Those are not benchmarks and are not",
-        "reported here.",
+        "The run also ran every example, which regenerated their plots. Of those, this report uses",
+        "only the settings and accuracies of the two",
+        "[MNIST examples](#final-example-runs-tuned-settings).",
     )
     return lines
+
+
+def default_threads_conclusion(raw: Raw) -> str:
+    ratios = {m: default_ratio(raw, m, "diffcore") for m in MODELS}
+    numbers = joined([f"{sig(r)} ({m.upper()})" for m, r in ratios.items()])
+    if max(ratios.values()) <= 1.05:
+        return (
+            "**Leaving the thread count unset does not slow DiffCore down in this run**: an epoch "
+            f"takes {numbers} times as long as at 1 thread."
+        )
+    return (
+        "**Leaving the thread count unset can hurt DiffCore**: an epoch takes "
+        f"{numbers} times as long as at 1 thread. Set `OPENBLAS_NUM_THREADS` before starting "
+        "Python."
+    )
 
 
 def conclusions(raw: Raw) -> list[str]:
@@ -1213,10 +1471,10 @@ def conclusions(raw: Raw) -> list[str]:
                 f"{sci(worst(ops, 'float64', 'dc_vs_torch')[1])} of torch in float64 (largest "
                 "relative errors).",
                 claim(
-                    max(gaps) < 1e-3,
+                    max(gaps) < max(1e-3, seed_spread(raw, "1")),
                     "**DiffCore trains to the same result as torch** from the same start: at 1 "
-                    f"thread the test accuracies differ by at most {max(gaps) * 100:.2f} "
-                    "percentage points.",
+                    f"thread the {'mean ' if seeds(raw) else ''}test accuracies differ by at most "
+                    f"{max(gaps) * 100:.2f} percentage points.",
                 ),
                 claim(
                     ratios["cnn"] > ratios["mlp"] > 1,
@@ -1227,14 +1485,7 @@ def conclusions(raw: Raw) -> list[str]:
                 "backward, at any depth measured. That dominates for small tensors. Even so, "
                 f"DiffCore's forward plus backward is faster than torch's in {faster} of "
                 f"{len(cells)} op cells at 1 thread.",
-                claim(
-                    default_ratio(raw, "cnn", "diffcore")
-                    > default_ratio(raw, "mlp", "diffcore")
-                    > 1,
-                    "**Leaving the thread count unset hurts DiffCore**, most of all for the CNN "
-                    f"({sig(default_ratio(raw, 'cnn', 'diffcore'))} times the 1-thread epoch). Set "
-                    "`OPENBLAS_NUM_THREADS` before starting Python.",
-                ),
+                default_threads_conclusion(raw),
                 f"**The optimizers converge.** {sum(hits)} of {len(hits)} runs reach their "
                 "threshold, and the exception is the expected effect of weight decay.",
             ]
@@ -1452,7 +1703,7 @@ def chart_mnist(raw: Raw, plt: Any) -> Any:
                 ax.annotate(
                     sig(value), (xi, top), xytext=(0, 4), textcoords="offset points", ha="center"
                 )
-        ax.set_xticks(range(len(MODES)), [raw.mode_label(mode) for mode in MODES])
+        ax.set_xticks(range(len(MODES)), [raw.mode_label(m).replace(", ", ",\n") for m in MODES])
         ax.grid(False, axis="x")
         ax.margins(y=0.12)
         ax.set_title(f"MNIST {model.upper()}: seconds per epoch")
@@ -1517,14 +1768,16 @@ def write_charts(raw: Raw, folder: Path) -> None:
 # --------------------------------------------------------------------------- command line
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--results", type=Path, default=None, help="default: the latest final run")
+    parser.add_argument(
+        "--results", type=Path, default=None, help=f"default: the newest run in {FINAL_RUN.name}"
+    )
     parser.add_argument("--threads-file", type=Path, default=THREADS, help="the D105 diagnosis")
     parser.add_argument("--out", type=Path, default=REPORT)
     parser.add_argument("--images", type=Path, default=IMAGES)
     parser.add_argument("--no-charts", action="store_true", help="write only the text")
     args = parser.parse_args(argv)
     try:
-        raw = Raw(args.results or latest_results(), args.threads_file)
+        raw = Raw(args.results or final_run(), args.threads_file)
         report = render(raw)
     except ReportError as exc:
         raise SystemExit(f"make_benchmark_report: {exc}") from exc
