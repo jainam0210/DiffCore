@@ -12,7 +12,7 @@ from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from diffcore._broadcast import unbroadcast
 from diffcore.autograd import Context, Function
 from diffcore.ops import index as _index
-from diffcore.tensor import Tensor
+from diffcore.tensor import Tensor, _axis_not_dim
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -168,6 +168,7 @@ def flatten(x: Operand, start_dim: int = 0, end_dim: int = -1) -> Tensor:
     return Reshape.apply(x, shape=shape[:start] + (merged,) + shape[end + 1 :])
 
 
+@_axis_not_dim
 def squeeze(x: Operand, axis: Axis = None) -> Tensor:
     """Remove size-1 axes, all of them when ``axis`` is None (torch ``squeeze``). As in torch,
     and unlike NumPy, a listed axis whose size is not 1 is left alone instead of raising."""
@@ -179,6 +180,7 @@ def squeeze(x: Operand, axis: Axis = None) -> Tensor:
     return Reshape.apply(x, shape=tuple(n for i, n in enumerate(shape) if i not in drop))
 
 
+@_axis_not_dim
 def unsqueeze(x: Operand, axis: int) -> Tensor:
     """Insert a size-1 axis at position ``axis`` in ``[-ndim-1, ndim]`` (torch ``unsqueeze``)."""
     shape = _shape_of(x)
@@ -194,21 +196,25 @@ def broadcast_to(x: Operand, shape: tuple[int, ...]) -> Tensor:
     return BroadcastTo.apply(x, shape=shape)
 
 
+@_axis_not_dim
 def cat(tensors: Sequence[Tensor], axis: int = 0) -> Tensor:
     """Join tensors along an existing ``axis`` (torch ``cat``); the gradient is split back."""
     return Cat.apply(*tensors, axis=axis)
 
 
+@_axis_not_dim
 def concatenate(tensors: Sequence[Tensor], axis: int = 0) -> Tensor:
     """Alias of :func:`cat` (NumPy name)."""
     return Cat.apply(*tensors, axis=axis)
 
 
+@_axis_not_dim
 def stack(tensors: Sequence[Tensor], axis: int = 0) -> Tensor:
     """Join same-shaped tensors along a new ``axis`` (torch ``stack``)."""
     return Stack.apply(*tensors, axis=axis)
 
 
+@_axis_not_dim
 def split(x: Operand, split_size_or_sections: int | list[int], axis: int = 0) -> list[Tensor]:
     """Split into chunks of ``split_size`` (last may be smaller) or of the listed sizes along
     ``axis`` (torch ``split``). Each chunk is a differentiable slice (one getitem node each);

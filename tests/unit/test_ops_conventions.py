@@ -218,7 +218,7 @@ def test_shape_op_errors() -> None:
         x.unsqueeze(3)
     with pytest.raises(ValueError, match="1-D"):
         dc.dot(x, x)
-    with pytest.raises(ValueError, match="inconsistent"):
+    with pytest.raises(ValueError, match="sizes 2 and 1 differ"):
         dc.dot(leaf([1.0, 2.0]), leaf([1.0]))
 
 

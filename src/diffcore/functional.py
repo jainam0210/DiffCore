@@ -18,7 +18,7 @@ from diffcore.ops import elementwise as _ew
 from diffcore.ops import linalg as _linalg
 from diffcore.ops import reduce as _reduce
 from diffcore.ops import shape as _shape
-from diffcore.tensor import Tensor
+from diffcore.tensor import Tensor, _axis_not_dim
 
 if TYPE_CHECKING:
     from diffcore.tensor import Axis
@@ -73,16 +73,19 @@ def tanh(x: Tensor) -> Tensor:
     return _act.tanh(x)
 
 
+@_axis_not_dim
 def softmax(x: Tensor, axis: int = -1) -> Tensor:
     """Stable softmax along ``axis`` (torch ``F.softmax(dim)``, D14)."""
     return _act.softmax(x, axis)
 
 
+@_axis_not_dim
 def log_softmax(x: Tensor, axis: int = -1) -> Tensor:
     """Stable log-softmax along ``axis`` (torch ``F.log_softmax(dim)``, D14)."""
     return _act.log_softmax(x, axis)
 
 
+@_axis_not_dim
 def logsumexp(x: Tensor, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Stable ``log(sum(exp(x)))`` (torch ``logsumexp``, D14)."""
     return _reduce.logsumexp(x, axis, keepdims)
@@ -111,7 +114,12 @@ def dropout(
 def linear(x: Tensor, weight: Tensor, bias: Tensor | None = None) -> Tensor:
     """``x @ weight.T + bias`` with ``weight`` of shape ``(out, in)`` (torch ``F.linear``).
     ``x`` may have any number of leading batch dims (matmul broadcasting); the bias gradient is
-    reduced by ``unbroadcast`` (D10)."""
+    reduced by ``unbroadcast`` (D10). ``x`` whose last dim is not ``in`` raises ``ValueError``."""
+    xs, ws = _array(x).shape, _array(weight).shape
+    if len(ws) == 2 and (not xs or xs[-1] != ws[1]):  # matmul would name the transposed weight
+        raise ValueError(
+            f"linear: expected input of shape (..., {ws[1]}) for weight shape {ws}, got shape {xs}"
+        )
     out = _linalg.matmul(x, _shape.transpose(weight))
     return out if bias is None else _ew.add(out, bias)
 
@@ -395,18 +403,21 @@ class NLLLoss(Function):
 
 
 def _class_targets(name: str, input: Any, target: Any) -> np.ndarray:
-    """Validate ``(N, C)`` input and int ``(N,)`` targets in ``[0, C)``."""
+    """Validate ``(N, C)`` input and int ``(N,)`` targets in ``[0, C)``. A wrong target gets one
+    message that names both valid forms, since the caller may have meant either (D68)."""
     x, t = _array(input), _array(target)
     if x.ndim != 2:
         raise ValueError(f"{name}: input must have shape (N, C) {_shapes(x, t)}")
     _check_float(name, "input", x, t)
-    if t.dtype.kind not in "iu":
+    is_int = t.dtype.kind in "iu"
+    if not is_int or t.shape != (x.shape[0],):
+        got = f"shape {t.shape}" if is_int else str(t.dtype)
+        what = "" if t.dtype.kind == "f" else "a floating tensor of "
+        where = "" if name == "cross_entropy" else f" to cross_entropy ({name} takes only indices)"
         raise ValueError(
-            f"{name}: class-index targets must be integers, got dtype {t.dtype} {_shapes(x, t)}"
-        )
-    if t.shape != (x.shape[0],):
-        raise ValueError(
-            f"{name}: input shape {x.shape} needs target shape ({x.shape[0]},), got {t.shape}"
+            f"{name}: class-index targets must be an integer tensor of shape ({x.shape[0]},) "
+            f"(got {got}); for probability targets pass {what}shape {x.shape}{where} "
+            f"{_shapes(x, t)}"
         )
     if t.size and (t.min() < 0 or t.max() >= x.shape[1]):
         bad = t[(t < 0) | (t >= x.shape[1])][0]
@@ -452,7 +463,10 @@ def binary_cross_entropy(input: Tensor, target: Tensor, reduction: str = "mean")
     _check_float("binary_cross_entropy", "target", input, target)
     p = _array(input)
     if not np.all((p >= 0) & (p <= 1)):
-        raise ValueError("binary_cross_entropy: all elements of input should be between 0 and 1")
+        raise ValueError(
+            "binary_cross_entropy: all elements of input should be between 0 and 1 "
+            "(probabilities); for raw logits use binary_cross_entropy_with_logits"
+        )
     return _reduce_loss(BinaryCrossEntropy.apply(input, target), reduction)
 
 
@@ -495,15 +509,12 @@ def cross_entropy(
     smoothing; D14, D19). With index targets and ``weight``, ``'mean'`` divides by
     ``sum(weight[target])``; with probability targets it divides by ``N`` (both torch). Only
     ``(N, C)`` input is supported. ``weight`` receives no gradient (requesting one raises).
-    Targets out of range raise ``IndexError``."""
+    Any other target dtype or shape raises ``ValueError`` naming both valid forms (D68); targets
+    out of range raise ``IndexError``."""
     name = "cross_entropy"
     _check_reduction(name, reduction)
-    t = _array(target)
-    if t.dtype.kind == "f":  # class probabilities, e.g. one-hot
-        x = _array(input)
-        if x.ndim != 2:
-            raise ValueError(f"{name}: input must have shape (N, C) {_shapes(x, target)}")
-        _check_same_shape(name, input, target)
+    x, t = _array(input), _array(target)
+    if t.dtype.kind == "f" and x.ndim == 2 and t.shape == x.shape:  # probabilities, e.g. one-hot
         _check_float(name, "input", input, target)
         w = _class_weight(name, weight, input)
         terms = _ew.mul(target, _act.log_softmax(input, axis=1))

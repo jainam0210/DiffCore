@@ -8,6 +8,7 @@ import numpy as np
 from numpy.lib.array_utils import normalize_axis_index
 
 from diffcore.autograd import Context, Function
+from diffcore.tensor import _axis_not_dim
 
 if TYPE_CHECKING:
     from diffcore.tensor import Operand, Tensor
@@ -140,6 +141,7 @@ def tanh(x: Operand) -> Tensor:
     return Tanh.apply(x)
 
 
+@_axis_not_dim
 def softmax(x: Operand, axis: int = -1) -> Tensor:
     """Softmax along ``axis`` with max subtraction (torch ``softmax(dim)``). Backward is the full
     Jacobian-vector product ``s * (g - sum(g * s, axis))`` (D14). A row that is all -inf or
@@ -147,6 +149,7 @@ def softmax(x: Operand, axis: int = -1) -> Tensor:
     return Softmax.apply(x, axis=axis)
 
 
+@_axis_not_dim
 def log_softmax(x: Operand, axis: int = -1) -> Tensor:
     """``x - logsumexp(x, axis)`` computed stably (torch ``log_softmax(dim)``). Backward
     ``g - softmax(x) * sum(g, axis)`` (D14). A row that is all -inf or contains +inf gives nan,

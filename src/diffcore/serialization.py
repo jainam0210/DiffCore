@@ -49,7 +49,7 @@ def _flatten(value: Any, prefix: str, out: dict[str, np.ndarray]) -> None:
     arr = np.asarray(value)
     if arr.dtype.kind not in "biuf":
         raise TypeError(
-            f"cannot save {prefix!r}: dtype {arr.dtype} is not numeric (no pickle, D24)"
+            f"cannot save {prefix!r}: dtype {arr.dtype} is not numeric (no pickle support)"
         )
     out[prefix] = arr
 

@@ -600,6 +600,66 @@ rows of the train file and train the rest; a train file with 5,000 rows or fewer
 Blind tests cannot drive parsing because checksums are pinned with no public override; parsing is
 covered by `tests/unit/test_mnist.py`.
 
+### Step 5, lane A (library fixes from Jainam's hands-on test, 2026-12-23)
+
+**D68. Class-target messages (2026-12-23, refines D19, D48; I10).** `cross_entropy` and `nll_loss` (and
+their modules) answer any target whose dtype or shape is wrong with one message that names both valid
+forms: "class-index targets must be an integer tensor of shape (N,) (got float32); for probability
+targets pass shape (N, C)", followed by both shapes (D19). Before, float class indices were told that the
+input and target shapes "must be equal". Int and bool one-hot targets are told to pass a floating
+tensor. `nll_loss` has no probability form, so its message sends probabilities to `cross_entropy`.
+`binary_cross_entropy` on values outside [0, 1] names `binary_cross_entropy_with_logits`. The exception
+types are unchanged, and input that is not `(N, C)` is still reported first. The messages of the other
+losses were checked and are kept. Rejected: casting whole-number float targets to int, a silent
+conversion that torch does not do either.
+
+**D69. Shape errors of matmul, dot and Linear (2026-12-23, refines D12, D16; I9).** `matmul` checks shapes
+before NumPy runs and raises `ValueError` "matmul: shapes (2, 3) and (4, 5) are incompatible: inner
+dimensions 3 and 4 differ"; the reason can also be batch dimensions that do not broadcast, or a 0-d
+operand. It accepts exactly what `np.matmul` accepts (tested over all shapes up to 3-D with sizes 0-3).
+`dot` uses the same wording. `nn.Linear` compares the input's last dimension with `in_features` and names
+itself with its sizes, so the failing layer of a model can be found; replacing `layer.weight` by one of
+another width therefore needs `in_features` updated too. `F.linear` names the weight as passed, not
+transposed. `conv2d` already checked channels and is unchanged. Rejected: catching and rewording NumPy's
+exception, which depends on its text.
+
+**D70. `dim=` is answered with `axis=` (2026-12-23, refines D35; I12).** Every public function and method
+with an `axis` parameter raises `TypeError("<name>() takes axis=, not dim= (DiffCore follows NumPy
+naming)")` when called with `dim=`. One decorator, `tensor._axis_not_dim`, does it; signatures are
+unchanged, and a test finds the functions by introspection. `nn.Softmax(dim)` and `nn.LogSoftmax(dim)`
+keep `dim` (D35). Rejected: accepting `dim=` as an alias, which D35 already rejected.
+
+**D71. No decision IDs in runtime strings (2026-12-23; I11).** Error messages, warnings and printed text in
+`src/` never cite an entry of this file; docstrings and comments may. A test parses every module and
+fails on any other string that holds one.
+
+**D72. Printed precision in `fit` (2026-12-23, refines D26; I6).** Losses print with 4 significant digits
+and metrics with 4 decimals, trailing zeros kept ("0.5000", "1.0000"). `History`, the values returned by
+`evaluate` (which prints nothing itself) and run records keep full precision. A metric below 0.00005
+therefore prints as 0.0000. Rejected: `.4g`, which drops trailing zeros.
+
+**D73. Tensor names (2026-12-23, refines D6, D25; I1).** `dc.tensor` and `Tensor` take a keyword-only
+`name=None` that sets `Tensor.name`; anything but a str or None raises `TypeError`. Names are not
+propagated to results. `viz.to_dot` and `viz.render` take a keyword-only `names=None`, a mapping from
+name to tensor such as `dict(model.named_parameters())`. It wins over `Tensor.name`, changes no tensor,
+ignores tensors outside the graph and uses the first name of a tensor listed twice. Rejected: having
+Module registration set `Tensor.name`, because a shared parameter has several paths and a parameter does
+not know its root module.
+
+**D74. Graph labels (2026-12-23, refines D25, supersedes D64's "Python scalar operands are not drawn"; I2,
+I3).** Op nodes show their positional Python or NumPy scalar operands: "Pow (^2)", "Mul (×0.5)",
+"Add (+1)", "Sub (−1)", "Div (÷2)". When the scalar comes first and the order matters, "…" stands for the
+tensor: "Pow (2^…)", "Div (1÷…)". Other ops list the value, and `where` says which branch it is. The
+values are kept on the node, so they survive graph freeing. Keyword parameters (axis, clip bounds,
+slopes) are not shown. 0-d shapes read "scalar" instead of "()". Rejected: a node per scalar, which
+clutters the graph.
+
+**D75. `show_data=None` (2026-12-23, refines D25; I4).** `to_dot` and `render` default to
+`show_data=None`: values are shown for tensors with at most `max_elems` elements and hidden otherwise.
+True shows every tensor's values, truncated to `max_elems`; False shows none. The three committed example
+graphs use the default. Rejected: `show_data=True` by default, which adds truncated, uninformative
+values to every large tensor.
+
 ## Acknowledgements
 
 See D31.
