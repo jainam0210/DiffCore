@@ -61,7 +61,9 @@ def fit(
     The epoch loss is the sample-weighted mean of the batch losses, which equals the dataset
     mean when ``loss_fn`` uses mean reduction. Metrics are ``'accuracy' | 'mse' | 'mae' | 'r2'``
     or callables ``(output, target) -> float``, computed once per epoch on all of the epoch's
-    outputs. ``log_every`` additionally prints the running loss every that many batches."""
+    outputs. ``log_every`` additionally prints the running loss every that many batches.
+    Printed losses have 4 significant digits and metrics 4 decimals (D72); ``History`` keeps the
+    full precision."""
     if epochs < 0:
         raise ValueError(f"epochs must be non-negative, got {epochs}")
     named = _resolve_metrics(metrics)
@@ -90,22 +92,23 @@ def fit(
                 outputs.append(out.data)
                 targets.append(y.data)
             if log_every and b % log_every == 0:
-                print(f"  epoch {epoch} batch {b}/{len(train_loader)}: loss {total / count:.6g}")
+                running = _loss_text(total / count)
+                print(f"  epoch {epoch} batch {b}/{len(train_loader)}: loss {running}")
         if count == 0:
             raise ValueError("train_loader produced no batches")
         history.train_loss.append(total / count)
-        parts = [f"train_loss {total / count:.6g}"]
+        parts = [f"train_loss {_loss_text(total / count)}"]
         for name, fn in named:
             value = _apply(fn, outputs, targets)
             history.metrics[name].append(value)
-            parts.append(f"{name} {value:.6g}")
+            parts.append(f"{name} {value:.4f}")
         if val_loader is not None:
             result = evaluate(model, val_loader, loss_fn, metrics)
             history.val_loss.append(result["loss"])
-            parts.append(f"val_loss {result['loss']:.6g}")
+            parts.append(f"val_loss {_loss_text(result['loss'])}")
             for name, _ in named:
                 history.metrics["val_" + name].append(result[name])
-                parts.append(f"val_{name} {result[name]:.6g}")
+                parts.append(f"val_{name} {result[name]:.4f}")
         if scheduler is not None:
             scheduler.step()
         elapsed = time.perf_counter() - start
@@ -200,6 +203,12 @@ _BUILTIN_METRICS: dict[str, Callable[[Any, Any], float]] = {
     "mae": _metrics.mae,
     "r2": _metrics.r2,
 }
+
+
+def _loss_text(value: float) -> str:
+    """A loss with exactly 4 significant digits, trailing zeros kept: ``0.5000``, ``12.30``,
+    ``1.000e-05`` (D72). A plain ``.4g`` would drop the zeros and vary the width."""
+    return f"{value:#.4g}".rstrip(".")  # '#' keeps the zeros, but turns 1234 into '1234.'
 
 
 def _resolve_metrics(metrics: Sequence[Metric]) -> list[tuple[str, Callable[..., float]]]:

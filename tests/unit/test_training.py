@@ -120,6 +120,58 @@ def test_log_every_prints_running_loss(capsys: pytest.CaptureFixture[str]) -> No
     assert "epoch 1 batch 4/8: loss" in out and "epoch 1 batch 8/8: loss" in out
 
 
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (1.0, "1.000"),
+        (0.5, "0.5000"),
+        (0.683333333, "0.6833"),
+        (12.3, "12.30"),
+        (1234.4, "1234"),
+        (123456.0, "1.235e+05"),
+        (0.00012, "0.0001200"),
+        (1e-5, "1.000e-05"),
+        (0.0, "0.000"),
+        (math.inf, "inf"),
+        (math.nan, "nan"),
+    ],
+)
+def test_loss_text_has_four_significant_digits(value: float, text: str) -> None:
+    assert training._loss_text(value) == text
+
+
+def test_printed_precision_is_fixed(capsys: pytest.CaptureFixture[str]) -> None:
+    """D72: a metric of exactly 1 and one of 0.683333 print with the same 4 decimals, losses with
+    4 significant digits, and History keeps the full precision."""
+    model, opt = _setup()
+    values = iter([1.0, 0.68333333, 0.995, 0.0])
+
+    def score(out: dc.Tensor, target: dc.Tensor) -> float:
+        return next(values)
+
+    def loss_fn(out: dc.Tensor, target: dc.Tensor) -> dc.Tensor:
+        return (out * 0.0).sum() + 0.5
+
+    history = training.fit(
+        model,
+        DataLoader(_data(8), batch_size=4),
+        loss_fn,
+        opt,
+        epochs=2,
+        val_loader=DataLoader(_data(4), batch_size=4),
+        metrics=[score],
+        log_every=2,
+    )
+    lines = [line.rsplit(" (", 1)[0] for line in capsys.readouterr().out.splitlines()]
+    assert lines == [
+        "  epoch 1 batch 2/2: loss 0.5000",
+        "epoch 1/2: train_loss 0.5000, score 1.0000, val_loss 0.5000, val_score 0.6833",
+        "  epoch 2 batch 2/2: loss 0.5000",
+        "epoch 2/2: train_loss 0.5000, score 0.9950, val_loss 0.5000, val_score 0.0000",
+    ]
+    assert history.metrics["val_score"] == [0.68333333, 0.0]
+
+
 def test_fit_errors() -> None:
     model, opt = _setup()
     loader = DataLoader(_data(), batch_size=16)
