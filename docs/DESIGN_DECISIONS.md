@@ -909,6 +909,10 @@ gradient, changes the engine's accumulation, which is too risky this late. Resul
 quadratic. docs/LIMITATIONS.md has the measured scaling (`scripts/split_scaling.py`,
 `docs/results/split_scaling.json`) and the workaround.
 
+**D107. The MNIST comparison also covers the CNN (2026-12-23, refines D61).** `mnist_compare --model cnn` trains the
+`mnist_cnn.py` model with its sweep's lr 3e-3 and batch 64, under the same checks (D101) and separate timing and memory
+runs (D102). The final example runs use 1 thread (D105), so each evaluates the test split once.
+
 ## Acknowledgements
 
 See D31.
