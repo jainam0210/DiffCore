@@ -88,6 +88,22 @@ def test_xor_mlp_reaches_100_percent_under_documented_seed(monkeypatch) -> None:
     assert losses[-1] < 0.01
 
 
+@pytest.mark.parametrize("kind", ["linear", "mlp"])
+def test_xor_loss_and_accuracy_describe_the_returned_model(kind: str, monkeypatch) -> None:
+    """R20: ``losses[k]`` is the loss after k updates, so the last entry needs its own forward."""
+    xor = _import("examples", "xor", monkeypatch)
+    monkeypatch.setattr(xor, "STEPS", 3)  # early on, one update still changes the loss visibly
+    model, losses, accuracy = xor.train(kind, seed=0)
+    x, y = xor.synthetic.make_xor()
+    with xor.dc.no_grad():
+        z = model(xor.dc.tensor(x)).data.astype(np.float64).ravel()
+    expected = np.mean(np.logaddexp(0, z) - z * y)  # BCE with logits, independently in NumPy
+    assert len(losses) == 4  # the initial loss, then one per update
+    assert losses[-1] == pytest.approx(expected, rel=1e-5)
+    assert losses[-2] != pytest.approx(expected, rel=1e-5)
+    assert accuracy == np.mean((z > 0) == y)
+
+
 def test_xor_linear_model_fails(monkeypatch) -> None:
     xor = _import("examples", "xor", monkeypatch)
     _, losses, accuracy = xor.train("linear", xor.SEED)

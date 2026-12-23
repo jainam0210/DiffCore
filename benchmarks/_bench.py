@@ -1,5 +1,5 @@
-"""Shared benchmark harness (D30): command line, thread pinning, environment block, timing and
-raw JSON output.
+"""Shared benchmark harness (D30): command line, thread pinning, environment block, timing,
+external memory monitoring and raw JSON output.
 
 Every benchmark script calls :func:`main` with a worker function. ``--threads both`` (the
 default) reruns the script in two fresh subprocesses, one pinned to 1 thread and one at the
@@ -22,9 +22,12 @@ import platform
 import statistics
 import subprocess
 import sys
+import time
 import timeit
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "benchmarks" / "results"
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 WARMUP = 5  # D30: five warm-up runs before timing
+RSS_INTERVAL_S = 0.001  # pause between two RSS samples of the external monitor
 
 
 # --------------------------------------------------------------------------- command line
@@ -232,6 +236,76 @@ def summarize(samples: list[float]) -> dict[str, Any]:
     else:
         q1 = q3 = s[0]
     return {"median": statistics.median(s), "q1": q1, "q3": q3, "iqr": q3 - q1, "samples": s}
+
+
+# --------------------------------------------------------------------------- memory
+# The monitored process and its monitor share a pipe and move in lockstep: "ready" -> baseline
+# -> "go" -> the window, sampled from outside -> "done" -> "ack". The monitored process waits at
+# both ends, so nothing it does before or after the window is ever sampled.
+def _expect(conn: Connection, message: bytes) -> None:
+    got = conn.recv_bytes()  # EOFError if the other process died
+    if got != message:
+        raise RuntimeError(f"memory monitor: expected {message!r}, got {got!r}")
+
+
+@contextmanager
+def monitored_window(conn: Connection) -> Iterator[None]:
+    """The code to measure, in the monitored process; :func:`monitor_rss` runs at the other end."""
+    conn.send_bytes(b"ready")
+    _expect(conn, b"go")
+    yield
+    conn.send_bytes(b"done")
+    _expect(conn, b"ack")
+
+
+def monitor_rss(
+    conn: Connection, read_rss: Callable[[], int], interval: float = RSS_INTERVAL_S
+) -> dict[str, Any]:
+    """Sample ``read_rss()`` (bytes, of the other process) about every ``interval`` seconds while
+    the other end of ``conn`` is inside :func:`monitored_window`.
+
+    The baseline is read just before the window opens. The sampled maximum is a lower bound on
+    the true peak: memory held for less than the gap between two samples can be missed, so the
+    largest gap is reported too."""
+    _expect(conn, b"ready")
+    baseline = peak = read_rss()
+    conn.send_bytes(b"go")
+    start = last = time.perf_counter()
+    samples, gap, running = 0, 0.0, True
+    while running:
+        running = not conn.poll(interval)  # returns early when the window closes
+        peak = max(peak, read_rss())
+        now = time.perf_counter()
+        samples, gap, last = samples + 1, max(gap, now - last), now
+    _expect(conn, b"done")
+    conn.send_bytes(b"ack")
+    return {
+        "rss_baseline_bytes": baseline,
+        "rss_sampled_max_bytes": peak,
+        "rss_increase_bytes": peak - baseline,
+        "rss_interval_s": interval,
+        "rss_samples": samples,
+        "rss_largest_gap_s": gap,
+        "rss_window_s": last - start,
+    }
+
+
+def process_lifetime_peak_rss() -> tuple[int, str]:
+    """High-water mark of this process's RSS since it started, in bytes, and its source.
+
+    ``VmHWM`` is preferred where it exists: Linux carries ``ru_maxrss`` across ``exec``, so a
+    subprocess starts from the peak of the process that launched it."""
+    try:
+        with open("/proc/self/status", encoding="ascii", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("VmHWM:"):
+                    return int(line.split()[1]) * 1024, "VmHWM"
+    except OSError:
+        pass
+    import resource
+
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak * (1 if sys.platform == "darwin" else 1024), "ru_maxrss"
 
 
 def _json_default(value: Any) -> Any:

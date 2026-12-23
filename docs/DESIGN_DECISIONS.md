@@ -828,6 +828,51 @@ a negative index. The error appears when the batch that holds the value is drawn
 missing is verified before the cached npz is used and before the `download=False` error, so a corrupt file
 is always reported. A valid half still falls through to the npz.
 
+### Step 8, lane C (benchmark and example fixes from REVIEW.md, 2026-12-23)
+
+**D100. Loss curves count updates (2026-12-23, refines D30; REVIEW R20).** In `benchmarks/optimizers.py` and
+`examples/xor.py`, entry `k` of a loss curve is the loss after `k` updates: entry 0 is the initial loss, and
+a run of N updates has N + 1 entries. The last one comes from one extra forward of the final model, outside
+the timer, and the search for the first loss below the threshold includes it. `xor.py` takes the final loss
+and the accuracy from that same forward. Both outputs state the convention. Rejected: keeping N entries and
+renaming the last one "loss before the last update", which leaves the trained model's loss unreported.
+
+**D101. The MNIST comparison checks the models themselves (2026-12-23, refines D61; REVIEW R21).** Each
+`mnist_compare` worker hashes the named parameters of the model it is about to train, just before the first
+update: SHA-256 over name, dtype, shape and values, in name order. It counts them through that framework's
+own API. After each worker the driver compares hash, count and batch order with the first worker, and
+raises, naming both workers, on any difference. Before, both workers hashed the DiffCore source state, so a
+bad copy into torch went unnoticed. Rejected: comparing the first batch's losses, which differ by rounding
+and need a tolerance.
+
+**D102. Memory runs and timing runs are separate (2026-12-23, refines D30, D61; REVIEW R22).**
+- *Two modes.* `mnist_compare` runs every (framework, run) twice, each time in a fresh process: once for
+  time, loss and accuracy, once for memory. Both train identically; neither reports the other's numbers.
+  A full run therefore trains twice as often as before.
+- *Sampling.* The driver samples the worker's RSS from outside with psutil, pausing 1 ms between samples
+  (`RSS_INTERVAL_S`), from just before the first training step to the end of the last. The worker waits at
+  both ends of that window, so setup, test evaluation and tracing are never sampled.
+- *Reported.* The baseline, the sampled maximum, their difference, the number of samples and the largest gap
+  between two. The maximum is a lower bound: shorter-lived memory can be missed, and memory freed during
+  setup and used again does not raise RSS.
+- *Kept apart.* `process_lifetime_peak_rss_bytes` includes imports and data loading. It is read from `VmHWM`
+  where that exists, because Linux carries `ru_maxrss` across `exec`, so a small worker would report the
+  peak of the driver that started it (`test_lifetime_peak_is_not_inherited_from_the_parent`). The
+  DiffCore `tracemalloc` peak is taken after the window.
+- Rejected: a sampling thread inside the worker, which competes with training for the GIL.
+
+**D103. One set of inputs in `grad_accuracy`, and its coverage (2026-12-23, refines D61; REVIEW R23, nit).**
+Inputs, floating constants and the cotangent are rounded to the row's dtype once. DiffCore, torch and the
+finite differences all start from those values; the perturbations and the differencing stay in float64. The
+`leaky_relu` slope became 0.125, which float32 holds exactly. New cases: `where`, `min`, `split`,
+`broadcast_to`, `neg` and scalar ** tensor. The D12 ops still without a case are listed in the output with
+the reason: `swapaxes`, `flatten`, `squeeze` and `unsqueeze` share the backward of transpose or reshape, and
+torch cannot reproduce the mask of `dropout`. Cases that `--quick` leaves out are listed too.
+
+**D104. The MNIST script does not prefetch (2026-12-23; REVIEW nit).** `scripts/run_mnist_comparison.sh`
+fetched into the default cache whatever `--root` said. The prefetch is removed: `mnist_compare.py` already
+loads the data from `--root` before it starts any worker. Rejected: parsing `--root` in the script as well.
+
 ## Acknowledgements
 
 See D31.

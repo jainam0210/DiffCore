@@ -18,8 +18,5 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
   echo "torch and psutil are required: pip install -e '.[ref,bench]'" >&2
   exit 1
 }
-if [[ " $* " != *" --synthetic "* ]]; then
-  echo "Fetching MNIST into the cache (once) so no timed run downloads"
-  "$PYTHON" -c "from diffcore.data import load_mnist; load_mnist('train'); load_mnist('test')"
-fi
+# mnist_compare.py fetches MNIST (into --root, if given) before it starts any measured run.
 exec "$PYTHON" benchmarks/mnist_compare.py --threads both "$@"

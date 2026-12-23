@@ -4,18 +4,29 @@ Both frameworks train the ``examples/mnist_mlp.py`` model (784-128-64-10, ReLU) 
 cross-entropy and Adam (lr 1e-3, the MLP sweep's choice), batch 128, for ``--epochs`` epochs:
 
 * **same initial weights**: DiffCore initialises the model under ``dc.manual_seed(seed)``; the
-  torch model loads a copy of that state dict;
+  torch model loads a copy of that state dict. Each worker hashes and counts the parameters of
+  the model it is about to train, just before the first update, and the run fails if any two
+  workers differ;
 * **same batch order**: both iterate the index batches of one seeded DiffCore ``DataLoader``
   (the SHA-256 of the full order is recorded per run so the two can be compared);
 * **same data**: the first 55,000 training images (D33) and the 10,000 test images.
 
-Every (framework, run) is a fresh subprocess, so peak memory and timings do not leak between
-runs; frameworks alternate within each repeat. ``N`` runs (default 3), at 1 thread and at the
-machine default (``--threads both``). Per run: time per epoch, total training time, train loss
-per epoch (sample-weighted mean), test accuracy (evaluated once after training), parameter count,
-peak RSS (psutil, sampled after every batch, plus ``ru_maxrss``) and, for DiffCore, the
-``tracemalloc`` peak of 20 extra training steps traced after the timed run (tracing distorts
-timing, so it never runs during it; torch allocations are invisible to tracemalloc).
+Every (mode, framework, run) is a fresh subprocess, so memory and timings do not leak between
+runs; frameworks alternate within each repeat. ``N`` runs (default 3) of each mode, at 1 thread
+and at the machine default (``--threads both``). The two modes train identically but never share
+a process, so no memory probe runs while the clock does:
+
+* ``timing``: time per epoch, total training time, train loss per epoch (sample-weighted mean)
+  and test accuracy (evaluated once after training);
+* ``memory``: this driver samples the worker's RSS from outside, about every ``RSS_INTERVAL_S``
+  (1 ms), only between the start of the first training step and the end of the last. Reported:
+  the baseline just before the first step (interpreter, libraries, data and model), the sampled
+  maximum and their difference. The maximum is a lower bound: memory held for less than the gap
+  between two samples can be missed, and steps that reuse memory freed during setup do not raise
+  RSS. Two other numbers are kept apart from it.
+  ``process_lifetime_peak_rss_bytes`` is the high-water mark since the process started, imports
+  and data loading included. ``tracemalloc_peak_bytes_20_steps`` (DiffCore only; torch
+  allocations are invisible to tracemalloc) comes from 20 extra steps after the window.
 
 Requires torch (the ``ref`` extra) and psutil (the ``bench`` extra). Use
 ``scripts/run_mnist_comparison.sh`` for the full run.
@@ -27,18 +38,29 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
-import resource
 import subprocess
 import sys
 import tempfile
 import time
 import tracemalloc
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from multiprocessing import Pipe
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from _bench import main, optional_torch, summarize
+from _bench import (
+    main,
+    monitor_rss,
+    monitored_window,
+    optional_torch,
+    process_lifetime_peak_rss,
+    summarize,
+)
 
 import diffcore as dc
 from diffcore import nn, optim
@@ -47,6 +69,8 @@ from diffcore.data.mnist import MEAN, STD
 
 LR, BATCH = 1e-3, 128
 TRACED_STEPS = 20
+MODES = ("timing", "memory")
+FRAMEWORKS = ("diffcore", "torch")
 
 
 def build() -> nn.Sequential:
@@ -78,67 +102,96 @@ def batch_order(n: int, epochs: int, seed: int) -> list[list[np.ndarray]]:
 
 
 # --------------------------------------------------------------------------- one run (worker)
-def worker(args: argparse.Namespace) -> dict[str, Any]:
-    import psutil
+@dataclass
+class Trainee:
+    """A constructed model and what a worker does with it, in either framework."""
 
-    process = psutil.Process()
-    data = load_data(args)
-    x_train, y_train = data["train"]
-    x_test, y_test = data["test"]
-    order = batch_order(len(x_train), args.epochs, args.seed)
-    fingerprint = hashlib.sha256(b"".join(b.tobytes() for e in order for b in e)).hexdigest()
-    dc.manual_seed(args.seed)
-    dc_model = build()
-    initial = dc_model.state_dict()
-    peak_rss = process.memory_info().rss
+    model: Any
+    named_parameters: Callable[[], list[tuple[str, np.ndarray]]]  # the model's live values
+    num_parameters: Callable[[], int]
+    step: Callable[[np.ndarray, np.ndarray], float]
+    evaluate: Callable[[np.ndarray], np.ndarray]
 
-    if args.framework == "diffcore":
-        model, step, evaluate = dc_model, *_diffcore_fns(dc_model)
-    else:
-        model, step, evaluate = _torch_fns(initial, args.threads)
 
+def parameters_sha256(named: Iterable[tuple[str, np.ndarray]]) -> str:
+    """SHA-256 of the names, dtypes, shapes and values of ``named``, in name order."""
+    digest = hashlib.sha256()
+    for name, value in sorted(named, key=lambda item: item[0]):
+        digest.update(repr((name, value.dtype.str, value.shape)).encode())
+        digest.update(value.tobytes())
+    return digest.hexdigest()
+
+
+def train(
+    trainee: Trainee, x: np.ndarray, y: np.ndarray, order: list[list[np.ndarray]]
+) -> tuple[list[float], list[float]]:
+    """Train on every batch of ``order``; returns the time and mean loss of each epoch."""
     epoch_times, epoch_loss = [], []
     for epoch_batches in order:
         total = 0.0
         start = time.perf_counter()
         for idx in epoch_batches:
-            total += step(x_train[idx], y_train[idx]) * len(idx)
-            peak_rss = max(peak_rss, process.memory_info().rss)
+            total += trainee.step(x[idx], y[idx]) * len(idx)
         epoch_times.append(time.perf_counter() - start)
-        epoch_loss.append(total / len(x_train))
-    test_accuracy = float(np.mean(evaluate(x_test).argmax(axis=1) == y_test))
+        epoch_loss.append(total / len(x))
+    return epoch_times, epoch_loss
 
-    traced_peak = None
-    if args.framework == "diffcore":  # after timing: tracing slows every allocation
-        tracemalloc.start()
-        for idx in order[0][:TRACED_STEPS]:
-            step(x_train[idx], y_train[idx])
-        traced_peak = tracemalloc.get_traced_memory()[1]
-        tracemalloc.stop()
-    max_rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # KiB on Linux
-    return {
+
+def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[str, Any]:
+    """One run. ``args.mode == 'memory'`` needs ``monitor``, the pipe to :func:`monitor_rss`."""
+    data = load_data(args)
+    x_train, y_train = data["train"]
+    order = batch_order(len(x_train), args.epochs, args.seed)
+    dc.manual_seed(args.seed)
+    dc_model = build()
+    if args.framework == "diffcore":
+        trainee = _diffcore_fns(dc_model)
+    else:
+        trainee = _torch_fns(dc_model.state_dict(), args.threads)
+    row = {
         "framework": args.framework,
+        "mode": args.mode,
         "run_index": args.run_index,
-        "params": int(sum(v.size for v in initial.values())),
         "epochs": args.epochs,
         "train_samples": len(x_train),
-        "batch_order_sha256": fingerprint,
-        "initial_weights_sha256": hashlib.sha256(
-            b"".join(initial[k].tobytes() for k in sorted(initial))
+        "batch_order_sha256": hashlib.sha256(
+            b"".join(b.tobytes() for e in order for b in e)
         ).hexdigest(),
-        "epoch_time_s": epoch_times,
-        "total_train_time_s": float(sum(epoch_times)),
-        "train_loss": epoch_loss,
-        "final_train_loss": epoch_loss[-1],
-        "test_accuracy": test_accuracy,
-        "peak_rss_bytes_sampled": peak_rss,
-        "ru_maxrss_bytes": max_rss_kb * (1 if sys.platform == "darwin" else 1024),
+        # of the model trained below, not of the state dict it was built from
+        "params": trainee.num_parameters(),
+        "initial_parameters_sha256": parameters_sha256(trainee.named_parameters()),
+        "model": repr(trainee.model),
+    }
+    if args.mode == "timing":
+        epoch_times, epoch_loss = train(trainee, x_train, y_train, order)
+        x_test, y_test = data["test"]
+        accuracy = float(np.mean(trainee.evaluate(x_test).argmax(axis=1) == y_test))
+        return row | {
+            "epoch_time_s": epoch_times,
+            "total_train_time_s": float(sum(epoch_times)),
+            "train_loss": epoch_loss,
+            "final_train_loss": epoch_loss[-1],
+            "test_accuracy": accuracy,
+        }
+
+    with monitored_window(monitor):
+        train(trainee, x_train, y_train, order)
+    lifetime_peak, source = process_lifetime_peak_rss()  # before tracing adds its own memory
+    traced_peak = None
+    if args.framework == "diffcore":
+        tracemalloc.start()
+        for idx in order[0][:TRACED_STEPS]:
+            trainee.step(x_train[idx], y_train[idx])
+        traced_peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+    return row | {
+        "process_lifetime_peak_rss_bytes": lifetime_peak,
+        "process_lifetime_peak_rss_source": source,
         "tracemalloc_peak_bytes_20_steps": traced_peak,
-        "model": repr(model),
     }
 
 
-def _diffcore_fns(model: nn.Module) -> tuple:
+def _diffcore_fns(model: nn.Module) -> Trainee:
     optimizer = optim.Adam(model.parameters(), lr=LR)
     criterion = nn.CrossEntropyLoss()
 
@@ -155,10 +208,13 @@ def _diffcore_fns(model: nn.Module) -> tuple:
         with dc.no_grad():
             return model(dc.from_numpy(x)).data
 
-    return step, evaluate
+    def named_parameters() -> list[tuple[str, np.ndarray]]:
+        return [(name, p.data) for name, p in model.named_parameters()]
+
+    return Trainee(model, named_parameters, model.num_parameters, step, evaluate)
 
 
-def _torch_fns(initial: dict[str, np.ndarray], threads: str) -> tuple:
+def _torch_fns(initial: dict[str, np.ndarray], threads: str) -> Trainee:
     torch = optional_torch()
     if torch is None:
         raise SystemExit("mnist_compare needs torch: pip install -e '.[ref]'")
@@ -188,7 +244,13 @@ def _torch_fns(initial: dict[str, np.ndarray], threads: str) -> tuple:
         with torch.no_grad():
             return model(torch.from_numpy(x)).numpy()
 
-    return model, step, evaluate
+    def named_parameters() -> list[tuple[str, np.ndarray]]:
+        return [(name, p.detach().numpy()) for name, p in model.named_parameters()]
+
+    def num_parameters() -> int:
+        return sum(p.numel() for p in model.parameters())
+
+    return Trainee(model, named_parameters, num_parameters, step, evaluate)
 
 
 # --------------------------------------------------------------------------- driver
@@ -205,9 +267,49 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--synthetic", action="store_true", help="fake digits (offline check)")
 
 
+def spawn_worker(framework: str, mode: str, run_index: int, passthrough: list[str]) -> dict:
+    """Run one worker subprocess, monitoring its RSS from this process in ``memory`` mode."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "row.json"
+        cmd = [sys.executable, __file__, "--worker", framework, "--mode", mode]
+        cmd += ["--run-index", str(run_index), "--json", str(out), *passthrough]
+        if mode == "timing":
+            subprocess.run(cmd, check=True)
+            return json.loads(out.read_text(encoding="utf-8"))
+
+        import psutil
+
+        ours, theirs = Pipe()
+        cmd += ["--monitor-fd", str(theirs.fileno())]
+        rss, error = {}, None
+        with subprocess.Popen(cmd, pass_fds=[theirs.fileno()]) as proc:
+            theirs.close()  # so that a worker that dies closes the pipe
+            with ours:  # closed before Popen waits, so a waiting worker cannot hang
+                try:
+                    process = psutil.Process(proc.pid)
+                    rss = monitor_rss(ours, lambda: process.memory_info().rss)
+                except Exception as exc:
+                    error = exc
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, cmd) from error
+        if error is not None:
+            raise error
+        return json.loads(out.read_text(encoding="utf-8")) | rss
+
+
+def check_identical(row: dict[str, Any], reference: dict[str, Any]) -> None:
+    """Raise unless ``row`` started from the same parameters and batch order as ``reference``."""
+    for key in ("initial_parameters_sha256", "params", "batch_order_sha256"):
+        if row[key] != reference[key]:
+            a, b = (f"{r['framework']} {r['mode']} run {r['run_index']}" for r in (reference, row))
+            raise RuntimeError(f"{key} differs: {a} has {reference[key]}, {b} has {row[key]}")
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     if optional_torch() is None:
         raise SystemExit("mnist_compare needs torch: pip install -e '.[ref]'")
+    if importlib.util.find_spec("psutil") is None:
+        raise SystemExit("mnist_compare needs psutil: pip install -e '.[bench]'")
     runs = args.runs or (1 if args.quick else 3)
     epochs = args.epochs or (1 if args.quick else 5)
     subset = args.train_subset or (5000 if args.quick else None)
@@ -220,47 +322,32 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if args.synthetic:
         passthrough.append("--synthetic")
 
-    results: list[dict[str, Any]] = []
-    with tempfile.TemporaryDirectory() as tmp:
+    rows: list[dict[str, Any]] = []
+    for mode in MODES:
         for i in range(runs):
-            for framework in ("diffcore", "torch"):
-                out = Path(tmp) / f"{framework}_{i}.json"
-                cmd = [
-                    sys.executable,
-                    __file__,
-                    "--worker",
-                    framework,
-                    "--run-index",
-                    str(i),
-                    "--json",
-                    str(out),
-                    *passthrough,
-                ]
-                subprocess.run(cmd, check=True)
-                row = json.loads(out.read_text(encoding="utf-8"))
-                results.append(row)
-                print(
-                    f"run {i} {framework:>8}: {np.mean(row['epoch_time_s']):.2f} s/epoch, final "
-                    f"train loss {row['final_train_loss']:.4f}, test acc "
-                    f"{row['test_accuracy']:.4f}, peak RSS "
-                    f"{row['peak_rss_bytes_sampled'] / 2**20:.0f} MiB",
-                    flush=True,
-                )
-    orders = {r["batch_order_sha256"] for r in results}
-    inits = {r["initial_weights_sha256"] for r in results}
-    if len(orders) != 1 or len(inits) != 1:
-        raise RuntimeError("runs differ in batch order or initial weights")
-    summary = {}
-    for framework in ("diffcore", "torch"):
-        rows = [r for r in results if r["framework"] == framework]
+            for framework in FRAMEWORKS:
+                row = spawn_worker(framework, mode, i, passthrough)
+                rows.append(row)
+                check_identical(row, rows[0])
+                print(f"{mode} run {i} {framework:>8}: {_describe(row)}", flush=True)
+    summary: dict[str, Any] = {}
+    for framework in FRAMEWORKS:
+        timing, memory = (
+            [r for r in rows if r["framework"] == framework and r["mode"] == mode] for mode in MODES
+        )
         summary[framework] = {
-            "time_per_epoch_s": summarize([t for r in rows for t in r["epoch_time_s"]]),
-            "total_train_time_s": summarize([r["total_train_time_s"] for r in rows]),
-            "final_train_loss": summarize([r["final_train_loss"] for r in rows]),
-            "test_accuracy": summarize([r["test_accuracy"] for r in rows]),
-            "peak_rss_bytes": summarize([r["peak_rss_bytes_sampled"] for r in rows]),
-            "params": rows[0]["params"],
+            "params": timing[0]["params"],
+            "time_per_epoch_s": summarize([t for r in timing for t in r["epoch_time_s"]]),
         }
+        for key in ("total_train_time_s", "final_train_loss", "test_accuracy"):
+            summary[framework][key] = summarize([r[key] for r in timing])
+        for key in (
+            "rss_baseline_bytes",
+            "rss_sampled_max_bytes",
+            "rss_increase_bytes",
+            "process_lifetime_peak_rss_bytes",
+        ):
+            summary[framework][key] = summarize([r[key] for r in memory])
     return {
         "runs": runs,
         "epochs": epochs,
@@ -268,15 +355,30 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "lr": LR,
         "batch_size": BATCH,
         "data": "synthetic" if args.synthetic else "MNIST",
-        "identical_batch_order_and_init": True,
+        "identical_batch_order_and_init": True,  # check_identical raised otherwise
         "summary": summary,
-        "per_run": results,
+        "timing_runs": [r for r in rows if r["mode"] == "timing"],
+        "memory_runs": [r for r in rows if r["mode"] == "memory"],
     }
+
+
+def _describe(row: dict[str, Any]) -> str:
+    if row["mode"] == "timing":
+        return (
+            f"{np.mean(row['epoch_time_s']):.2f} s/epoch, final train loss "
+            f"{row['final_train_loss']:.4f}, test acc {row['test_accuracy']:.4f}"
+        )
+    return (
+        f"RSS {row['rss_baseline_bytes'] / 2**20:.0f} MiB before training, sampled maximum "
+        f"{row['rss_sampled_max_bytes'] / 2**20:.0f} MiB ({row['rss_samples']} samples)"
+    )
 
 
 def _worker_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--worker", choices=["diffcore", "torch"], dest="framework")
+    parser.add_argument("--worker", choices=FRAMEWORKS, dest="framework")
+    parser.add_argument("--mode", choices=MODES, required=True)
+    parser.add_argument("--monitor-fd", type=int, default=None)
     parser.add_argument("--run-index", type=int, required=True)
     parser.add_argument("--json", type=Path, required=True)
     parser.add_argument("--epochs", type=int, required=True)
@@ -286,7 +388,8 @@ def _worker_main(argv: list[str]) -> None:
     parser.add_argument("--root", default=None)
     parser.add_argument("--synthetic", action="store_true")
     args = parser.parse_args(argv)
-    args.json.write_text(json.dumps(worker(args)) + "\n", encoding="utf-8")
+    monitor = None if args.monitor_fd is None else Connection(args.monitor_fd)
+    args.json.write_text(json.dumps(worker(args, monitor)) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
