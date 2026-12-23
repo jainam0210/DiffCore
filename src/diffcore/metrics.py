@@ -81,8 +81,11 @@ def r2(output: ArrayOrTensor, target: ArrayOrTensor) -> float:
     """Coefficient of determination ``1 - SS_res / SS_tot``.
 
     Sums run over all elements (a multi-output target is pooled). A constant target has
-    ``SS_tot = 0``; the result is then nan, reported rather than replaced by a convention."""
+    ``SS_tot = 0``; the result is then nan, reported rather than replaced by a convention. That is
+    decided by comparing the targets, because their rounded mean can differ from all of them."""
     out, tgt = _pair(output, target)
+    if np.all(tgt == tgt.flat[0]):
+        return float("nan")
     ss_res = float(np.sum((tgt - out) ** 2))
     ss_tot = float(np.sum((tgt - tgt.mean()) ** 2))
     return float("nan") if ss_tot == 0.0 else 1.0 - ss_res / ss_tot

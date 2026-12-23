@@ -76,6 +76,19 @@ def test_r2_constant_target_is_nan() -> None:
     assert math.isnan(metrics.r2(np.array([1.0, 2.0]), np.array([3.0, 3.0])))
 
 
+@pytest.mark.parametrize("value", [0.1, -0.3, 1e30, 1e-200])
+@pytest.mark.parametrize("n", [1, 3, 7])
+def test_r2_constant_decimal_target_is_nan(value: float, n: int) -> None:
+    """R15: the mean of three 0.1s is not 0.1, so SS_tot was about 1e-34 and r2 about -5e31."""
+    assert math.isnan(metrics.r2(np.zeros(n), np.full(n, value)))
+    assert math.isnan(metrics.r2(np.full(n, value), np.full(n, value)))
+
+
+def test_r2_of_a_nearly_constant_target_is_finite() -> None:
+    target = np.array([0.1, 0.1, np.nextafter(0.1, 1)])
+    assert math.isfinite(metrics.r2(np.zeros(3), target))
+
+
 def test_regression_metric_errors() -> None:
     with pytest.raises(ValueError, match=r"shape \(2, 1\) and target shape \(2,\) differ"):
         metrics.mse(np.zeros((2, 1)), np.zeros(2))

@@ -1,13 +1,17 @@
 """Training utilities (D26): fit, evaluate, History and run records."""
 
+import contextlib
+import functools
 import json
 import math
+import weakref
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 import diffcore as dc
+from diffcore import functional as F
 from diffcore import metrics, nn, optim, training
 from diffcore.data import DataLoader, TensorDataset
 
@@ -214,6 +218,158 @@ def test_evaluate_loss_is_sample_weighted_mean() -> None:
     x = np.array([[0.0], [0.0], [3.0]])
     loader = DataLoader(TensorDataset(x, np.zeros_like(x)), batch_size=2)
     assert training.evaluate(nn.Sequential(), loader, mse)["loss"] == 3.0
+
+
+LOGITS = np.array([[0.0, 0.0], [2.0, 0.0]])
+LABELS = np.array([0, 1])
+WEIGHTED = {  # one loss spelled in every built-in form; the NLL ones get log-probabilities
+    "module": lambda w: nn.CrossEntropyLoss(weight=w),
+    "partial": lambda w: functools.partial(F.cross_entropy, weight=w),
+    "nll-module": lambda w: nn.NLLLoss(weight=w),
+    "nll-partial": lambda w: functools.partial(F.nll_loss, weight=w),
+}
+
+
+def _identity_linear(log_probs: bool) -> nn.Module:
+    """A trainable identity, so that ``fit`` has a graph; optionally followed by log_softmax."""
+    lin = nn.Linear(2, 2, bias=False)
+    lin.weight = nn.Parameter(np.eye(2))
+    return nn.Sequential(lin, nn.LogSoftmax(1)) if log_probs else nn.Sequential(lin)
+
+
+@pytest.mark.parametrize("form", sorted(WEIGHTED))
+@pytest.mark.parametrize(
+    ("weight", "expected"), [([1.0, 9.0], 1.983550), ([0.0, 1.0], 2.126928), ([2.0, 0.0], 0.693147)]
+)
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_weighted_loss_does_not_depend_on_batches(form, weight, expected, batch_size) -> None:
+    """R5: the epoch loss divides by the summed target weights, as the loss itself does. The
+    singletons used to give 1.410038 for weights [1, 9] and nan when a batch had zero weight."""
+    loss_fn = WEIGHTED[form](dc.tensor(weight))
+    model = _identity_linear("nll" in form)
+    loader = DataLoader(TensorDataset(LOGITS, LABELS), batch_size=batch_size)
+    with dc.no_grad():
+        full = loss_fn(model(dc.tensor(LOGITS)), dc.tensor(LABELS)).item()
+    assert full == pytest.approx(expected, abs=1e-6)
+    assert training.evaluate(model, loader, loss_fn)["loss"] == pytest.approx(full, rel=1e-12)
+    history = training.fit(
+        model, loader, loss_fn, optim.SGD(model.parameters(), lr=0.0), 2, val_loader=loader
+    )
+    assert history.train_loss == pytest.approx([full, full], rel=1e-12)
+    assert history.val_loss == pytest.approx([full, full], rel=1e-12)
+    assert np.all(np.isfinite(model[0].weight.data))
+
+
+def test_running_loss_uses_the_same_denominator(capsys: pytest.CaptureFixture[str]) -> None:
+    model = _identity_linear(False)
+    loader = DataLoader(TensorDataset(LOGITS, LABELS), batch_size=1)
+    loss_fn = nn.CrossEntropyLoss(weight=dc.tensor([0.0, 1.0]))
+    training.fit(model, loader, loss_fn, optim.SGD(model.parameters(), lr=0.0), 1, log_every=1)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "  epoch 1 batch 1/2: loss nan"  # nothing to average yet
+    assert lines[1] == "  epoch 1 batch 2/2: loss 2.127"
+
+
+@pytest.mark.filterwarnings("error")
+def test_zero_weight_batch_does_not_update_the_model() -> None:
+    """Its mean loss is 0/0 and its gradients are nan: one step would destroy every parameter."""
+    model = _identity_linear(False)
+    opt = optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
+    loss_fn = nn.CrossEntropyLoss(weight=dc.tensor([0.0, 1.0]))
+    zero = DataLoader(TensorDataset(LOGITS[:1], LABELS[:1]), batch_size=1)
+    history = training.fit(model, zero, loss_fn, opt, 1)
+    np.testing.assert_array_equal(model[0].weight.data, np.eye(2))
+    assert opt.state == {}
+    assert math.isnan(history.train_loss[0])  # as the loss of the full (zero-weight) dataset
+    assert math.isnan(training.evaluate(model, zero, loss_fn)["loss"])
+
+
+def test_zero_weight_batch_still_validates_its_targets() -> None:
+    loss_fn = nn.CrossEntropyLoss(weight=dc.tensor([0.0, 0.0]))
+    for bad in (-1, 2):
+        loader = DataLoader(TensorDataset(LOGITS[:1], np.array([bad])), batch_size=1)
+        with pytest.raises(IndexError, match="out of bounds"):
+            training.evaluate(nn.Sequential(), loader, loss_fn)
+    loader = DataLoader(TensorDataset(LOGITS, LABELS), batch_size=2)
+    for shape in ((), (3,), (2, 2)):
+        with pytest.raises(ValueError, match="weight must have shape"):
+            training.evaluate(nn.Sequential(), loader, nn.CrossEntropyLoss(weight=dc.ones(shape)))
+
+
+@pytest.mark.parametrize(
+    "make", [nn.CrossEntropyLoss, lambda weight: lambda o, t: F.cross_entropy(o, t, weight)]
+)
+def test_probability_targets_and_custom_callables_count_samples(make) -> None:
+    """Probability targets divide by N even with weights (D48). A custom callable cannot tell its
+    denominator, so its batch losses are averaged by sample count."""
+    weight = dc.tensor([1.0, 9.0])
+    targets = np.eye(2)[LABELS]
+    loader = DataLoader(TensorDataset(LOGITS, targets), batch_size=1)
+    full = F.cross_entropy(dc.tensor(LOGITS), dc.tensor(targets), weight).item()
+    got = training.evaluate(nn.Sequential(), loader, make(weight=weight))["loss"]
+    assert got == pytest.approx(full, rel=1e-12)
+
+
+def test_custom_loss_is_the_sample_weighted_mean() -> None:
+    """The documented rule for callables that training cannot look into, sums included."""
+    x = np.array([[1.0], [1.0], [4.0]])
+    loader = DataLoader(TensorDataset(x, np.zeros_like(x)), batch_size=2)
+    for loss_fn in (
+        lambda o, t: o.sum(),
+        type("Own", (nn.CrossEntropyLoss,), {"forward": lambda s, o, t: o.sum()})(dc.ones(2)),
+    ):
+        assert training.evaluate(nn.Sequential(), loader, loss_fn)["loss"] == (2 * 2 + 4) / 3
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_evaluate_restores_each_modules_own_mode(fails: bool) -> None:
+    """R14: a frozen BatchNorm inside a training model used to come back in train mode, and the
+    next batch moved its running statistics."""
+    frozen = nn.Sequential(nn.BatchNorm1d(1), nn.Dropout(0.5))
+    model = nn.Sequential(nn.Linear(1, 1), frozen)
+    frozen[0].eval()
+    before = [m.training for m in model.modules()]
+    assert before == [True, True, True, False, True]
+    seen: list[bool] = []
+
+    def loss_fn(out: dc.Tensor, target: dc.Tensor) -> dc.Tensor:
+        seen.extend(m.training for m in model.modules())
+        if fails:
+            raise RuntimeError("on purpose")
+        return mse(out, target)
+
+    x = np.ones((4, 1), np.float32)
+    loader = DataLoader(TensorDataset(x, x), batch_size=4)
+    with pytest.raises(RuntimeError, match="on purpose") if fails else contextlib.nullcontext():
+        training.evaluate(model, loader, loss_fn)
+    assert seen == [False] * 5
+    assert [m.training for m in model.modules()] == before
+    model(dc.tensor(x))
+    assert frozen[0].running_mean[0] == 0.0
+
+    model.eval()
+    frozen.train()  # the other way round: a training child in an eval model
+    before = [m.training for m in model.modules()]
+    with pytest.raises(RuntimeError, match="on purpose") if fails else contextlib.nullcontext():
+        training.evaluate(model, loader, loss_fn)
+    assert [m.training for m in model.modules()] == before
+
+
+@pytest.mark.parametrize("names", [(), ("mse",)])
+def test_evaluate_keeps_outputs_only_for_metrics(names: tuple[str, ...]) -> None:
+    """Loss-only validation used to hold the outputs of every batch until the end."""
+    alive: list[weakref.ref] = []
+    most = 0
+
+    def loss_fn(out: dc.Tensor, target: dc.Tensor) -> dc.Tensor:
+        nonlocal most
+        alive.append(weakref.ref(out.data))
+        most = max(most, sum(r() is not None for r in alive))
+        return mse(out, target)
+
+    model, _ = _setup()
+    training.evaluate(model, DataLoader(_data(40), batch_size=4), loss_fn, names)
+    assert most == 10 if names else most <= 2
 
 
 def test_evaluate_restores_modes_when_the_loss_raises() -> None:

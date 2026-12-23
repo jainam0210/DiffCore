@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import platform
@@ -16,9 +17,11 @@ from typing import Any
 
 import numpy as np
 
+from diffcore import functional as F
 from diffcore import metrics as _metrics
 from diffcore.autograd import no_grad
 from diffcore.data.dataloader import DataLoader
+from diffcore.nn.losses import CrossEntropyLoss, NLLLoss
 from diffcore.nn.module import Module
 from diffcore.optim.lr_scheduler import LRScheduler
 from diffcore.optim.optimizer import Optimizer
@@ -58,8 +61,14 @@ def fit(
     Records loss, metrics and wall time per epoch and prints one line per epoch (D26).
 
     Each batch is ``(x, y, ...)``: the model sees ``x`` and the loss gets ``(model(x), y)``.
-    The epoch loss is the sample-weighted mean of the batch losses, which equals the dataset
-    mean when ``loss_fn`` uses mean reduction. Metrics are ``'accuracy' | 'mse' | 'mae' | 'r2'``
+    For the built-in losses with mean reduction the epoch loss is the summed numerator over the
+    summed denominator, so batch boundaries do not matter. The denominator is the sample count,
+    or ``sum(weight[target])`` for ``CrossEntropyLoss``, ``NLLLoss``, ``F.cross_entropy`` and
+    ``F.nll_loss`` (also as a ``functools.partial``) with class weights and index targets. A batch
+    whose targets all have weight 0 has no mean loss (0/0): it adds nothing to the epoch loss and
+    makes no update. For any other callable, and for ``'sum'`` reduction, the epoch loss is the
+    sample-weighted mean of the batch losses; that is the dataset mean only if the callable
+    averages over samples. Metrics are ``'accuracy' | 'mse' | 'mae' | 'r2'``
     or callables ``(output, target) -> float``, computed once per epoch on all of the epoch's
     outputs. ``log_every`` additionally prints the running loss every that many batches.
     Printed losses have 4 significant digits and metrics 4 decimals (D72); ``History`` keeps the
@@ -75,29 +84,30 @@ def fit(
     for epoch in range(1, epochs + 1):
         start = time.perf_counter()
         model.train()
-        total, count = 0.0, 0
+        total, count = 0.0, 0.0
+        b = 0
         outputs: list[np.ndarray] = []
         targets: list[np.ndarray] = []
         for b, batch in enumerate(train_loader, start=1):
             x, y = batch[0], batch[1]
             optimizer.zero_grad()
             out = model(x)
-            loss = loss_fn(out, y)
-            loss.backward()
-            optimizer.step()
-            n = len(x)
-            total += loss.item() * n
-            count += n
+            loss, n = _batch_loss(loss_fn, out, y, len(x))
+            if n != 0:  # the gradients of a zero-weight batch are nan
+                loss.backward()
+                optimizer.step()
+                total += loss.item() * n
+                count += n
             if named:
                 outputs.append(out.data)
                 targets.append(y.data)
             if log_every and b % log_every == 0:
-                running = _loss_text(total / count)
+                running = _loss_text(_mean(total, count))
                 print(f"  epoch {epoch} batch {b}/{len(train_loader)}: loss {running}")
-        if count == 0:
+        if b == 0:
             raise ValueError("train_loader produced no batches")
-        history.train_loss.append(total / count)
-        parts = [f"train_loss {_loss_text(total / count)}"]
+        history.train_loss.append(_mean(total, count))
+        parts = [f"train_loss {_loss_text(history.train_loss[-1])}"]
         for name, fn in named:
             value = _apply(fn, outputs, targets)
             history.metrics[name].append(value)
@@ -122,29 +132,36 @@ def evaluate(
 ) -> dict[str, float]:
     """Mean loss and metrics over ``loader`` in eval mode under ``no_grad`` (D26).
 
-    Returns ``{'loss': ..., <metric name>: ...}``. The loss is the sample-weighted mean of the
-    batch losses. The model's previous ``training`` mode is restored afterwards."""
+    Returns ``{'loss': ..., <metric name>: ...}``. Batch losses are combined as in :func:`fit`:
+    for a built-in loss with mean reduction the result equals the loss of the whole dataset,
+    class weights included; for any other callable it is the sample-weighted mean of the batch
+    losses (D93). Every module's own ``training`` flag is restored afterwards, also when an
+    exception is raised, so frozen submodules stay frozen (D94)."""
     named = _resolve_metrics(metrics)
-    was_training = model.training
-    model.eval()
-    total, count = 0.0, 0
+    modes = [(module, module.training) for module in model.modules()]
+    total, count = 0.0, 0.0
+    batches = 0
     outputs: list[np.ndarray] = []
     targets: list[np.ndarray] = []
     try:
+        model.eval()
         with no_grad():
-            for batch in loader:
+            for batches, batch in enumerate(loader, start=1):  # noqa: B007 (used below)
                 x, y = batch[0], batch[1]
                 out = model(x)
-                n = len(x)
-                total += loss_fn(out, y).item() * n
-                count += n
-                outputs.append(out.data)
-                targets.append(y.data)
+                loss, n = _batch_loss(loss_fn, out, y, len(x))
+                if n != 0:
+                    total += loss.item() * n
+                    count += n
+                if named:
+                    outputs.append(out.data)
+                    targets.append(y.data)
     finally:
-        model.train(was_training)
-    if count == 0:
+        for module, mode in modes:  # not model.train(mode), which would set every descendant
+            module.training = mode
+    if batches == 0:
         raise ValueError("loader produced no batches")
-    result = {"loss": total / count}
+    result = {"loss": _mean(total, count)}
     for name, fn in named:
         result[name] = _apply(fn, outputs, targets)
     return result
@@ -203,6 +220,40 @@ _BUILTIN_METRICS: dict[str, Callable[[Any, Any], float]] = {
     "mae": _metrics.mae,
     "r2": _metrics.r2,
 }
+
+
+def _class_weight(loss_fn: LossFn) -> Any:
+    """The class weights of a built-in index loss with mean reduction, else None. Only these
+    losses divide by something other than the sample count."""
+    if isinstance(loss_fn, functools.partial):
+        if loss_fn.func in (F.cross_entropy, F.nll_loss) and not loss_fn.args:
+            if loss_fn.keywords.get("reduction", "mean") == "mean":
+                return loss_fn.keywords.get("weight")
+    elif getattr(type(loss_fn), "forward", None) in (CrossEntropyLoss.forward, NLLLoss.forward):
+        if loss_fn.reduction == "mean":
+            return loss_fn.weight
+    return None
+
+
+def _batch_loss(loss_fn: LossFn, out: Tensor, target: Tensor, n: int) -> tuple[Tensor, float]:
+    """The batch loss and the denominator of its mean: ``sum(weight[target])`` for weighted index
+    losses, else the ``n`` samples (D93)."""
+    weight = _class_weight(loss_fn)
+    if weight is None or target.dtype.kind != "i":  # probability targets divide by n (D48)
+        return loss_fn(out, target), n
+    w = np.asarray(weight.data if isinstance(weight, Tensor) else weight, dtype=out.dtype)
+    t = target.data
+    if w.ndim != 1 or (t.size and (t.min() < 0 or t.max() >= len(w))):
+        return loss_fn(out, target), n  # raises: the loss validates its weight and targets
+    denominator = float(np.sum(w[t]))
+    if denominator != 0:
+        return loss_fn(out, target), denominator
+    with np.errstate(divide="ignore", invalid="ignore"):  # 0/0; still validates its arguments
+        return loss_fn(out, target), denominator
+
+
+def _mean(total: float, count: float) -> float:
+    return total / count if count != 0 else float("nan")
 
 
 def _loss_text(value: float) -> str:

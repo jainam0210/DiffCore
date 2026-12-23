@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from diffcore.autograd import no_grad
-from diffcore.optim.optimizer import Optimizer
+from diffcore.optim.optimizer import _ADAM_STATE, Optimizer
 from diffcore.tensor import Tensor
 
 __all__ = ["Adam", "AdamW"]
@@ -56,7 +56,7 @@ def _adam_step(opt: Optimizer, decoupled: bool) -> None:
             t = state["step"]
             g = p.grad
             if decoupled:
-                p.data *= 1 - lr * wd
+                p.data *= 1 - lr * wd  # TODO(R3): as below
             elif wd != 0:
                 g = g + wd * p.data
             m, v = state["exp_avg"], state["exp_avg_sq"]
@@ -67,6 +67,7 @@ def _adam_step(opt: Optimizer, decoupled: bool) -> None:
             bias_correction2 = 1 - b2**t
             step_size = lr / bias_correction1
             denom = np.sqrt(v) / math.sqrt(bias_correction2) + eps
+            # TODO(R3): this write must bump p's version (lane A).
             p.data += -step_size * (m / denom)
 
 
@@ -74,6 +75,8 @@ class Adam(Optimizer):
     """Adam with L2-style weight decay, torch's equations: ``g = g + wd*p``;
     ``m = b1*m + (1-b1)*g``; ``v = b2*v + (1-b2)*g*g``; ``m_hat = m/(1-b1^t)``;
     ``v_hat = v/(1-b2^t)``; ``p -= lr*m_hat/(sqrt(v_hat)+eps)`` (torch ``optim.Adam``, D20)."""
+
+    _state_names = _ADAM_STATE
 
     def __init__(
         self,
@@ -93,6 +96,8 @@ class Adam(Optimizer):
 class AdamW(Optimizer):
     """Adam with decoupled weight decay: ``p *= (1 - lr*wd)`` first, then the Adam update
     without the L2 term (torch ``optim.AdamW``, D20). Not equal to Adam(weight_decay)."""
+
+    _state_names = _ADAM_STATE
 
     def __init__(
         self,

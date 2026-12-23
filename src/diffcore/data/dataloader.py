@@ -60,7 +60,9 @@ class DataLoader:
         return gen.permutation(n)
 
     def _fetch(self, idx: np.ndarray) -> tuple[np.ndarray, ...]:
-        if isinstance(self.dataset, TensorDataset):  # fast path: one fancy index per array
+        # Fast path, one fancy index per array: only if samples really are plain rows. A subclass
+        # with its own __getitem__ (e.g. an augmentation) goes through it sample by sample (D98).
+        if getattr(type(self.dataset), "__getitem__", None) is TensorDataset.__getitem__:
             return tuple(a[idx] for a in self.dataset.arrays)
         samples = [self.dataset[int(i)] for i in idx]
         if not isinstance(samples[0], tuple | list):
@@ -85,10 +87,13 @@ class DataLoader:
 
 def _cast(arr: Any) -> np.ndarray:
     """D58 batch dtypes: float32/float64 unchanged, float16 -> float32 (explicit, D39),
-    integer -> int64, bool unchanged."""
+    integer -> int64, bool unchanged. A uint64 value above the int64 maximum raises
+    ``OverflowError`` instead of wrapping around to a negative index (D98)."""
     arr = np.asarray(arr)
     if arr.dtype == np.float16:
         return arr.astype(np.float32)
+    if arr.dtype.kind == "u" and arr.size and arr.max() > np.iinfo(np.int64).max:
+        raise OverflowError(f"integer value {arr.max()} does not fit in int64")
     if arr.dtype.kind in "iu" and arr.dtype != np.int64:
         return arr.astype(np.int64)
     return arr

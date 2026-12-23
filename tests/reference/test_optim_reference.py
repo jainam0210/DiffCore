@@ -1,8 +1,9 @@
 """Optimizer trajectories vs torch (D20, D27): identical start values and identical injected
 gradients for 20 steps, compared after every step.
 
-Three parameters of different shapes sit in two param groups with different learning rates. The
-last parameter gets ``grad=None`` on every third step, which both frameworks must skip.
+Four parameters of different shapes, one of them 0-d, sit in two param groups with different
+learning rates. The third parameter gets ``grad=None`` on every third step, which both frameworks
+must skip.
 """
 
 import itertools
@@ -19,7 +20,7 @@ torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.reference
 
 STEPS = 20
-SHAPES = [(3, 4), (4,), (2, 3, 2)]
+SHAPES = [(3, 4), (4,), (2, 3, 2), ()]
 # 20-step trajectories are fused multi-step computations: D27's looser float64 tolerance.
 TOL = {np.float64: FLOAT64_FUSED_TOL, np.float32: FLOAT32_TOL}
 
@@ -58,8 +59,8 @@ CASES = (
 
 def _run(name: str, kwargs: dict, dtype: type, lr: float = 0.05) -> None:
     rng = np.random.default_rng(0)
-    starts = [rng.standard_normal(s).astype(dtype) for s in SHAPES]
-    grads = [[rng.standard_normal(s).astype(dtype) for s in SHAPES] for _ in range(STEPS)]
+    starts = [np.asarray(rng.standard_normal(s), dtype) for s in SHAPES]
+    grads = [[np.asarray(rng.standard_normal(s), dtype) for s in SHAPES] for _ in range(STEPS)]
 
     d_params = [dc.tensor(a, requires_grad=True) for a in starts]
     t_params = [torch.tensor(a, requires_grad=True) for a in starts]

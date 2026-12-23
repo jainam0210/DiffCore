@@ -1,6 +1,9 @@
 """Argument validation and exact values of the functional losses, linear and dropout (D16,
 D19, D21). No torch."""
 
+import gc
+import weakref
+
 import numpy as np
 import pytest
 
@@ -215,3 +218,58 @@ def test_every_validation_error_names_both_shapes(name: str, x: np.ndarray, t: n
         getattr(F, name)(dc.tensor(x), dc.tensor(t))
     assert f"input shape {x.shape}" in str(excinfo.value)
     assert f"target shape {t.shape}" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("bad", [2.0, -1.0, np.nan, 1.0000001, -1e-9])
+def test_bce_rejects_targets_outside_the_unit_interval(bad: float) -> None:
+    """R12: a target of 2 used to give a negative loss."""
+    p = dc.tensor([0.9, 0.5], dtype=dc.float64)
+    with pytest.raises(ValueError, match=r"elements of target should be between 0 and 1"):
+        F.binary_cross_entropy(p, dc.tensor([bad, 1.0], dtype=dc.float64))
+
+
+def test_bce_accepts_soft_targets_and_endpoints() -> None:
+    p = np.array([0.9, 0.5, 0.2])
+    y = np.array([1.0, 0.25, 0.0])
+    want = -(y * np.log(p) + (1 - y) * np.log(1 - p))
+    got = F.binary_cross_entropy(dc.tensor(p), dc.tensor(y), reduction="none")
+    np.testing.assert_allclose(got.data, want, rtol=1e-12)
+
+
+def test_pos_weight_is_released_with_the_graph() -> None:
+    """R26: it was kept as an attribute, which free() does not clear."""
+    x = dc.tensor([[0.5, -1.0]], requires_grad=True)
+    loss = F.binary_cross_entropy_with_logits(
+        x, dc.ones(1, 2), reduction="none", pos_weight=dc.tensor([2.0, 3.0])
+    )
+    node = loss._ctx
+    saved = weakref.ref(node.saved_tensors[4])
+    assert saved() is not None
+    loss.backward(np.ones((1, 2), np.float32))
+    gc.collect()
+    assert node.freed and saved() is None
+    kept = [v for v in vars(node).values() if isinstance(v, np.ndarray)]
+    assert kept == []  # nothing array-like survives outside the saved tuple
+
+
+@pytest.mark.parametrize("name", ["cross_entropy", "nll_loss", "bce"])
+def test_loss_gradient_ignores_later_writes_to_keyword_arrays(name: str) -> None:
+    """R3: targets and pos_weight reach the op as keywords, so only a copy protects them when the
+    caller reuses its buffers between forward and backward."""
+    x = dc.tensor([[0.5, -1.0], [2.0, 0.25]], dtype=dc.float64, requires_grad=True)
+    other = np.array([0, 1])
+
+    def loss() -> dc.Tensor:
+        if name == "bce":
+            y = dc.tensor([[1.0, 0.0], [0.5, 1.0]], dtype=dc.float64)
+            return F.binary_cross_entropy_with_logits(x, y, pos_weight=other)
+        return getattr(F, name)(x, other)
+
+    if name == "bce":
+        other = np.array([2.0, 3.0])
+    loss().backward()
+    want, x.grad = x.grad, None
+    out = loss()
+    other[...] = other[::-1].copy()
+    out.backward()
+    np.testing.assert_array_equal(x.grad, want)
