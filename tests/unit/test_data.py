@@ -242,6 +242,54 @@ def test_generic_dataset_without_tuples() -> None:
     assert x.shape == (5, 3) and x.dtype == np.int64
 
 
+class Shifted(TensorDataset):
+    """The review's subclass: every sample is transformed."""
+
+    def __getitem__(self, index: int) -> tuple:
+        x, y = super().__getitem__(index)
+        return x + 1, y
+
+
+class Named(TensorDataset):
+    """Overrides nothing that matters for indexing."""
+
+    name = "named"
+
+
+def test_subclass_with_its_own_getitem_is_not_bypassed() -> None:
+    """R17: the fast path used to read the base arrays, skipping the transformation."""
+    ds = Shifted(np.arange(5), np.arange(5.0))
+    for x, y in DataLoader(ds, batch_size=2, shuffle=True, seed=0):
+        direct = [ds[int(i)] for i in y.data]
+        np.testing.assert_array_equal(x.data, np.stack([d[0] for d in direct]))
+        np.testing.assert_array_equal(x.data, y.data + 1)
+        assert (x.dtype, y.dtype) == (np.int64, np.float64)
+
+
+def test_fast_path_is_kept_for_plain_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    original = np.stack
+    monkeypatch.setattr(np, "stack", lambda *a, **k: calls.append(1) or original(*a, **k))
+    for ds in (_ds(4), Named(np.arange(4))):
+        list(DataLoader(ds, batch_size=2))
+    assert calls == []
+    list(DataLoader(Shifted(np.arange(4), np.arange(4)), batch_size=2))
+    assert calls
+
+
+@pytest.mark.parametrize("wrap", [lambda ds: ds, lambda ds: _Generic(ds)], ids=["fast", "generic"])
+def test_uint64_above_int64_max_raises(wrap) -> None:
+    """R18: 2**64 - 1 used to become -1, a valid index of the last row."""
+    top = 2**63 - 1
+    ok = np.array([0, top], dtype=np.uint64)
+    (x,) = next(iter(DataLoader(wrap(TensorDataset(ok)), batch_size=2)))
+    assert x.dtype == np.int64 and x.data.tolist() == [0, top]
+    for value in (top + 1, 2**64 - 1):
+        bad = TensorDataset(np.array([0, value], dtype=np.uint64))
+        with pytest.raises(OverflowError, match=f"{value} does not fit in int64"):
+            list(DataLoader(wrap(bad), batch_size=2))
+
+
 # ------------------------------------------------------------------ validation
 @pytest.mark.parametrize(
     ("kwargs", "exc", "match"),

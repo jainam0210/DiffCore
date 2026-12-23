@@ -338,14 +338,15 @@ class BinaryCrossEntropyWithLogits(Function):
             log_weight: Any = 1
         else:
             log_weight = (pos_weight - 1) * y + 1
-        ctx.save_for_backward(x, y, z, softplus_neg)
-        ctx.pos_weight = pos_weight
+        # A copy, because a keyword argument is invisible to Function.apply (R3); saved here and
+        # not as an attribute, so that free() releases it.
+        pw = None if pos_weight is None else pos_weight.copy()
+        ctx.save_for_backward(x, y, z, softplus_neg, pw)
         return (1 - y) * x + log_weight * softplus_neg
 
     @staticmethod
     def backward(ctx: Context, g: np.ndarray) -> tuple[np.ndarray | None, ...]:
-        x, y, z, softplus_neg = ctx.saved_tensors
-        pw = ctx.pos_weight
+        x, y, z, softplus_neg, pw = ctx.saved_tensors
         nx, ny = ctx.needs_input_grad
         gx = gy = None
         if nx:
@@ -371,7 +372,7 @@ class CrossEntropy(Function):
             lsm = z - np.log(np.sum(np.exp(z), axis=1, keepdims=True))
         rows = np.arange(x.shape[0])
         w_t = np.ones(x.shape[0], x.dtype) if weight is None else weight[target]
-        ctx.save_for_backward(lsm, target, w_t)
+        ctx.save_for_backward(lsm, target.copy(), w_t)  # the caller may reuse its target array
         return -w_t * lsm[rows, target]
 
     @staticmethod
@@ -391,7 +392,7 @@ class NLLLoss(Function):
         x = np.asarray(x)
         w_t = np.ones(x.shape[0], x.dtype) if weight is None else weight[target]
         ctx.shape, ctx.dtype = x.shape, x.dtype
-        ctx.save_for_backward(target, w_t)
+        ctx.save_for_backward(target.copy(), w_t)  # the caller may reuse its target array
         return -w_t * x[np.arange(x.shape[0]), target]
 
     @staticmethod
@@ -455,8 +456,8 @@ def l1_loss(input: Tensor, target: Tensor, reduction: str = "mean") -> Tensor:
 
 def binary_cross_entropy(input: Tensor, target: Tensor, reduction: str = "mean") -> Tensor:
     """BCE on probabilities; each log term is clamped at -100 (torch ``F.binary_cross_entropy``,
-    D14, D19). Inputs outside ``[0, 1]`` (or nan) raise ``ValueError``, as torch raises. The
-    gradient follows torch: ``(p - y) / max(p (1 - p), 1e-12)``."""
+    D14, D19). Inputs and targets outside ``[0, 1]`` (or nan) raise ``ValueError``, as torch
+    raises. The gradient follows torch: ``(p - y) / max(p (1 - p), 1e-12)``."""
     _check_reduction("binary_cross_entropy", reduction)
     _check_same_shape("binary_cross_entropy", input, target)
     _check_float("binary_cross_entropy", "input", input, target)
@@ -467,6 +468,9 @@ def binary_cross_entropy(input: Tensor, target: Tensor, reduction: str = "mean")
             "binary_cross_entropy: all elements of input should be between 0 and 1 "
             "(probabilities); for raw logits use binary_cross_entropy_with_logits"
         )
+    y = _array(target)
+    if not np.all((y >= 0) & (y <= 1)):  # also catches nan
+        raise ValueError("binary_cross_entropy: all elements of target should be between 0 and 1")
     return _reduce_loss(BinaryCrossEntropy.apply(input, target), reduction)
 
 

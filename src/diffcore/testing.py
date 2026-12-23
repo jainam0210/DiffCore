@@ -92,14 +92,31 @@ def _numeric_jacobians(
         for m in range(x.size):
             idx = np.unravel_index(m, x.shape)
             original = x.data[idx]
-            x.data[idx] = original + eps
-            plus = evaluate()
-            x.data[idx] = original - eps
-            minus = evaluate()
-            x.data[idx] = original
+            try:
+                x.data[idx] = original + eps
+                plus = evaluate()
+                x.data[idx] = original - eps
+                minus = evaluate()
+            finally:
+                x.data[idx] = original
             cols[:, m] = ((plus - minus) / (2.0 * eps)).ravel()
         jac.append(cols)
     return jac
+
+
+def _uses_any(out: Tensor, tensors: list[Tensor]) -> bool:
+    """Whether the graph of ``out`` contains one of ``tensors``."""
+    wanted = {id(t) for t in tensors}
+    seen: set[int] = set()
+    stack = [out]
+    while stack:
+        t = stack.pop()
+        if id(t) in wanted:
+            return True
+        if id(t) not in seen:
+            seen.add(id(t))
+            stack.extend(t._ctx.parents if t._ctx is not None else ())
+    return False
 
 
 def gradcheck(
@@ -116,27 +133,35 @@ def gradcheck(
     ``fn(*inputs)`` must return a Tensor. Every Tensor input with ``requires_grad=True`` must be
     float64. For each output element one backward pass (``retain_graph=True``) gives a Jacobian
     row; each input element is perturbed by ``+-eps`` for the numeric column. An entry passes
-    when ``|analytic - numeric| <= atol + rtol * |numeric|``. Inputs' ``.grad`` are restored
-    afterwards. Raises :class:`GradcheckError` on failure unless ``raise_exception`` is False.
+    when ``|analytic - numeric| <= atol + rtol * |numeric|``. Raises :class:`GradcheckError` on
+    failure unless ``raise_exception`` is False.
+
+    ``fn`` receives leaf copies of the inputs that require grad, so the caller's data, ``.grad``
+    and graph are never touched, even if ``fn`` raises, and a non-leaf input is checked like any
+    other. ``fn`` must therefore use its arguments: one that closes over an input raises
+    ``ValueError``, because perturbing the copy would not reach it (D97).
     """
     inputs = tuple(inputs)
     positions = [i for i, x in enumerate(inputs) if isinstance(x, Tensor) and x.requires_grad]
     if not positions:
         raise ValueError("gradcheck needs at least one Tensor input with requires_grad=True")
-    xs = [inputs[i] for i in positions]
-    for i, x in zip(positions, xs, strict=True):
+    originals = [inputs[i] for i in positions]
+    for i, x in zip(positions, originals, strict=True):
         if x.dtype != np.float64:
             raise TypeError(f"gradcheck input {i} must be float64, got {x.dtype}")
-    saved_grads = [x.grad for x in xs]
-    try:
-        out = fn(*inputs)
-        if not isinstance(out, Tensor):
-            raise TypeError(f"gradcheck: fn must return a Tensor, got {type(out).__name__}")
-        analytic = _analytic_jacobians(out, xs)
-        numeric = _numeric_jacobians(fn, inputs, xs, eps)
-    finally:
-        for x, g in zip(xs, saved_grads, strict=True):
-            x.grad = g
+    xs = [Tensor(x.data, requires_grad=True, name=x.name) for x in originals]  # Tensor() copies
+    copies = dict(zip(positions, xs, strict=True))
+    inputs = tuple(copies.get(i, x) for i, x in enumerate(inputs))
+    out = fn(*inputs)
+    if not isinstance(out, Tensor):
+        raise TypeError(f"gradcheck: fn must return a Tensor, got {type(out).__name__}")
+    if _uses_any(out, originals):
+        raise ValueError(
+            "gradcheck: fn uses one of the checked inputs directly (e.g. from its closure); it "
+            "must use the arguments it is called with"
+        )
+    analytic = _analytic_jacobians(out, xs)
+    numeric = _numeric_jacobians(fn, inputs, xs, eps)
 
     result = GradcheckResult(passed=True, max_abs_error=0.0, max_rel_error=0.0)
     worst_excess = -np.inf

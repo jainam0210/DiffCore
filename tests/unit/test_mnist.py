@@ -273,6 +273,34 @@ def test_corrupt_cached_half_of_an_idx_pair_is_rejected(
     assert _leftovers(tmp_path) == [name]
 
 
+@pytest.mark.parametrize("download", [True, False])
+@pytest.mark.parametrize("with_npz", [True, False])
+@pytest.mark.parametrize("name", ["t10k-images-idx3-ubyte.gz", "t10k-labels-idx1-ubyte.gz"])
+def test_corrupt_half_is_reported_before_any_fallback(
+    tmp_path: Path, fake: FakeDownloader, mirror, name: str, with_npz: bool, download: bool
+) -> None:
+    """R19: a valid cached npz, or download=False, used to hide the corrupt file."""
+    data = bytearray((mirror["dir"] / name).read_bytes())
+    data[-1] ^= 0xFF
+    (tmp_path / name).write_bytes(bytes(data))
+    if with_npz:
+        shutil.copyfile(mirror["dir"] / "mnist.npz", tmp_path / "mnist.npz")
+    with pytest.raises(ValueError, match=f"SHA-256 mismatch.*{name}.*delete it"):
+        load_mnist("test", root=tmp_path, download=download)
+    assert fake.calls == []
+
+
+def test_valid_half_still_uses_the_cached_npz(tmp_path: Path, fake: FakeDownloader, mirror) -> None:
+    for name in ("t10k-images-idx3-ubyte.gz", "mnist.npz"):
+        shutil.copyfile(mirror["dir"] / name, tmp_path / name)
+    _, labels = load_mnist("test", root=tmp_path, download=False)
+    np.testing.assert_array_equal(labels, mirror["arrays"]["y_test"])
+    (tmp_path / "mnist.npz").unlink()
+    with pytest.raises(FileNotFoundError, match="download=False"):
+        load_mnist("test", root=tmp_path, download=False)
+    assert fake.calls == []
+
+
 def test_missing_files_without_download_raise(tmp_path: Path, fake: FakeDownloader) -> None:
     with pytest.raises(FileNotFoundError, match="download=False"):
         load_mnist("train", root=tmp_path, download=False)
