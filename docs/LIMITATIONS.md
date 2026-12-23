@@ -78,6 +78,37 @@ directly into a tensor's array (see "No in-place tensor operations").
   fused losses. Use `no_grad` when no gradient is needed. `benchmarks/autograd_overhead.py` measures the cost on your
   machine.
 
+### Backward of large element-wise operations
+
+- **What.** On a 1024 x 1024 float32 tensor, forward plus backward of `mul` and `relu` takes about 20 times as long as
+  the plain NumPy operation. Median time per call and page faults per call, at 1 thread, in a fresh process per cell:
+
+  | Cell | Time, us | Page faults | Time without returning memory, us |
+  |---|---|---|---|
+  | `np.multiply` | 212 | 0 | 222 |
+  | `mul`, forward and backward | 4,374 | 2,020 | 2,067 |
+  | the same arrays in plain NumPy | 3,786 | 2,020 | 1,798 |
+  | the same without the copies into `.grad` | 3,764 | 2,531 | 1,301 |
+  | `np.maximum` | 208 | 0 | 193 |
+  | `relu`, forward and backward | 4,242 | 0 | 4,225 |
+  | `np.where` of the `relu` backward, alone | 3,458 | 0 | 3,502 |
+  | the same call on sorted values | 526 | 0 | 504 |
+
+  Raw data: `docs/results/backward_profile.json`, written by `scripts/backward_profile.py`.
+- **Why `mul`.** One call creates six arrays of 4 MiB: the result, a copy of the upstream gradient, two products and
+  two copies into `.grad`. When they are freed, the C allocator (glibc) returns memory to the system, and the next call
+  has to fault it in again, page by page. That is about half of the time; the rest is computing and copying those
+  arrays. Plain NumPy with the same arrays pays nearly
+  the same, so the engine's own bookkeeping is not the cause. The copies into `.grad` stay: a backward rule may return
+  one array for two inputs, as `add` does, and `.grad` must never share memory (D82). Leaving them out would not remove
+  the page faults.
+- **Why `relu`.** `np.where` branches on every element. With random signs the CPU guesses the branch wrong about half of
+  the time. The same call on the same values in sorted order, with the same memory, takes about a seventh of the time.
+  Multiplying by a 0/1 mask has no branch, but it turns an infinite gradient at a zeroed element into nan, where torch
+  gives 0 (D12).
+- **Workaround.** For the page faults, set `MALLOC_TRIM_THRESHOLD_` and `MALLOC_MMAP_THRESHOLD_` to `1073741824` before
+  Python starts (Linux with glibc). The process then keeps up to that much freed memory. There is none for `relu`.
+
 ### im2col memory in convolution
 
 - **What.** `conv2d` temporarily expands its input by about `kh * kw / (sh * sw)`: a 5x5 kernel with stride 1 needs about
