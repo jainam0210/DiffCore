@@ -48,7 +48,8 @@ def _fill(
 ) -> Tensor:
     """Write a draw into ``tensor.data`` in place: dtype and identity kept, no graph (D18)."""
     gen = _random.get_generator() if generator is None else generator
-    tensor.data[...] = draw(gen, tensor.shape)  # TODO(R3): needs an explicit version bump
+    tensor.data[...] = draw(gen, tensor.shape)
+    tensor._bump_version()
     return tensor
 
 
@@ -105,7 +106,8 @@ def normal_(
 
 def constant_(tensor: Tensor, val: float) -> Tensor:
     """Fill with ``val`` (torch ``nn.init.constant_``)."""
-    tensor.data[...] = val  # TODO(R3): needs an explicit version bump
+    tensor.data[...] = val
+    tensor._bump_version()
     return tensor
 
 

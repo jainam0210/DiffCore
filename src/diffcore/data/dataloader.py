@@ -11,7 +11,7 @@ import numpy as np
 
 from diffcore import random as _random
 from diffcore.data.dataset import Dataset, TensorDataset
-from diffcore.tensor import Tensor, from_numpy
+from diffcore.tensor import Tensor, _int_cast, from_numpy
 
 __all__ = ["DataLoader"]
 
@@ -92,8 +92,6 @@ def _cast(arr: Any) -> np.ndarray:
     arr = np.asarray(arr)
     if arr.dtype == np.float16:
         return arr.astype(np.float32)
-    if arr.dtype.kind == "u" and arr.size and arr.max() > np.iinfo(np.int64).max:
-        raise OverflowError(f"integer value {arr.max()} does not fit in int64")
     if arr.dtype.kind in "iu" and arr.dtype != np.int64:
-        return arr.astype(np.int64)
+        return _int_cast(arr, np.int64)
     return arr

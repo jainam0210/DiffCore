@@ -109,8 +109,40 @@ def test_rebinding_an_alias_does_not_invalidate_the_original() -> None:
 def test_deepcopy_gives_an_independent_version() -> None:
     layer = nn.Linear(2, 1)
     clone = copy.deepcopy(layer)
+    before = layer.weight._version, clone.weight._version  # not 0: initialising is a write
     clone.weight.data += 1.0
-    assert (layer.weight._version, clone.weight._version) == (0, 1)
+    assert (layer.weight._version, clone.weight._version) == (before[0], before[1] + 1)
+
+
+def test_every_initialiser_bumps_the_version() -> None:
+    x = f64(np.ones((2, 3)))
+    inits = [
+        nn.init.uniform_,
+        nn.init.normal_,
+        nn.init.zeros_,
+        nn.init.ones_,
+        nn.init.xavier_uniform_,
+        nn.init.xavier_normal_,
+        nn.init.kaiming_uniform_,
+        nn.init.kaiming_normal_,
+        lambda t: nn.init.constant_(t, 2.0),
+    ]
+    for k, init in enumerate(inits, start=1):
+        init(x)
+        assert x._version == k
+
+
+def test_gradcheck_perturbations_bump_the_version_of_its_copies() -> None:
+    seen = []
+
+    def fn(a: dc.Tensor) -> dc.Tensor:
+        seen.append(a._version)
+        return a * a
+
+    x = f64([3.0])
+    dc.testing.gradcheck(fn, [x])
+    assert seen == [0, 0, 1, 2]  # graph, output size, +eps, -eps
+    assert x._version == 0  # the caller's tensor is never written (D97)
 
 
 # ------------------------------------------------------------------ what makes a graph stale
@@ -135,6 +167,37 @@ def test_every_optimizer_bumps_versions_through_a_weight_view(make) -> None:  # 
     with pytest.raises(RuntimeError, match=r"MatMul.*input 1.*modified"):
         y.backward()
     assert x.grad is None
+
+
+@pytest.mark.parametrize("from_disk", [False, True], ids=["load_state_dict", "load"])
+def test_loading_a_state_dict_between_forward_and_backward_is_rejected(from_disk, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """R3 end to end: loading writes through ``param.data[...]``, so it must report the write."""
+    model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2))
+    other = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2))
+    x, target = dc.ones(5, 3), dc.tensor([0, 1, 0, 1, 1])
+    loss = nn.CrossEntropyLoss()(model(x), target)
+    if from_disk:
+        other.save(tmp_path / "other.npz")
+        model.load(tmp_path / "other.npz")
+    else:
+        model.load_state_dict(other.state_dict())
+    with pytest.raises(RuntimeError, match=r"MatMul.*input 1.*modified"):
+        loss.backward()
+    assert all(p.grad is None for p in model.parameters())
+    nn.CrossEntropyLoss()(model(x), target).backward()  # a fresh forward uses the loaded weights
+    nn.CrossEntropyLoss()(other(x), target).backward()
+    for p, q in zip(model.parameters(), other.parameters(), strict=True):
+        np.testing.assert_array_equal(p.grad, q.grad)
+
+
+def test_load_state_dict_bumps_only_what_it_writes() -> None:
+    model = nn.Sequential(nn.Linear(2, 2), nn.Linear(2, 2))
+    before = {name: p._version for name, p in model.named_parameters()}
+    model.load_state_dict({"1.bias": np.zeros(2, np.float32)}, strict=False)
+    with pytest.raises(RuntimeError, match="size mismatch"):  # a rejected load writes nothing
+        model.load_state_dict({"0.bias": np.zeros(3, np.float32)}, strict=False)
+    after = {name: p._version for name, p in model.named_parameters()}
+    assert after == before | {"1.bias": before["1.bias"] + 1}
 
 
 def test_saved_output_is_tracked() -> None:

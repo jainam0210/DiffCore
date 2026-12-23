@@ -78,6 +78,11 @@ def _analytic_jacobians(out: Tensor, xs: list[Tensor]) -> list[np.ndarray]:
     return jac
 
 
+def _write(x: Tensor, idx: tuple[Any, ...], value: Any) -> None:
+    x.data[idx] = value
+    x._bump_version()  # a write through the array is invisible to the version counter (D81)
+
+
 def _numeric_jacobians(
     fn: Callable[..., Tensor], inputs: tuple[Any, ...], xs: list[Tensor], eps: float
 ) -> list[np.ndarray]:
@@ -93,12 +98,12 @@ def _numeric_jacobians(
             idx = np.unravel_index(m, x.shape)
             original = x.data[idx]
             try:
-                x.data[idx] = original + eps
+                _write(x, idx, original + eps)
                 plus = evaluate()
-                x.data[idx] = original - eps
+                _write(x, idx, original - eps)
                 minus = evaluate()
             finally:
-                x.data[idx] = original
+                _write(x, idx, original)
             cols[:, m] = ((plus - minus) / (2.0 * eps)).ravel()
         jac.append(cols)
     return jac

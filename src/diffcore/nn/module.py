@@ -243,7 +243,8 @@ class Module:
         them) stay valid.
         """
         targets: dict[str, np.ndarray] = {}
-        for name, p in self._named_members("_parameters", "", dedupe=False, all_paths=True):
+        params = dict(self._named_members("_parameters", "", dedupe=False, all_paths=True))
+        for name, p in params.items():
             targets[name] = p.data
         for name, b in self._named_members("_buffers", "", dedupe=False, all_paths=True):
             targets[name] = b
@@ -283,8 +284,9 @@ class Module:
                 + "\n\t".join(problems)
             )
         for key, arr in sources.items():
-            # TODO(R3): writing through the array needs an explicit version bump of the parameter.
             targets[key][...] = arr
+            if key in params:  # buffers are plain ndarrays, which graphs snapshot (D82)
+                params[key]._bump_version()
         return missing, unexpected
 
     def save(self, path: str | PathLike[str]) -> None:

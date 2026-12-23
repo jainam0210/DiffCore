@@ -56,7 +56,7 @@ def _adam_step(opt: Optimizer, decoupled: bool) -> None:
             t = state["step"]
             g = p.grad
             if decoupled:
-                p.data *= 1 - lr * wd  # TODO(R3): as below
+                p.data *= 1 - lr * wd
             elif wd != 0:
                 g = g + wd * p.data
             m, v = state["exp_avg"], state["exp_avg_sq"]
@@ -67,7 +67,6 @@ def _adam_step(opt: Optimizer, decoupled: bool) -> None:
             bias_correction2 = 1 - b2**t
             step_size = lr / bias_correction1
             denom = np.sqrt(v) / math.sqrt(bias_correction2) + eps
-            # TODO(R3): this write must bump p's version (lane A).
             p.data += -step_size * (m / denom)
 
 

@@ -70,5 +70,4 @@ class SGD(Optimizer):
                         buf *= mu
                         buf += (1 - damp) * g
                     g = g + mu * buf if group["nesterov"] else buf
-                # TODO(R3): this write must bump p's version (lane A).
                 p.data += -lr * g

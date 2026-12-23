@@ -252,9 +252,9 @@ def test_pos_weight_is_released_with_the_graph() -> None:
     assert kept == []  # nothing array-like survives outside the saved tuple
 
 
-@pytest.mark.parametrize("name", ["cross_entropy", "nll_loss", "bce"])
+@pytest.mark.parametrize("name", ["cross_entropy", "nll_loss", "class_weight", "bce"])
 def test_loss_gradient_ignores_later_writes_to_keyword_arrays(name: str) -> None:
-    """R3: targets and pos_weight reach the op as keywords, so only a copy protects them when the
+    """R3: targets and weights reach the op as keywords, so only a copy protects them when the
     caller reuses its buffers between forward and backward."""
     x = dc.tensor([[0.5, -1.0], [2.0, 0.25]], dtype=dc.float64, requires_grad=True)
     other = np.array([0, 1])
@@ -263,9 +263,11 @@ def test_loss_gradient_ignores_later_writes_to_keyword_arrays(name: str) -> None
         if name == "bce":
             y = dc.tensor([[1.0, 0.0], [0.5, 1.0]], dtype=dc.float64)
             return F.binary_cross_entropy_with_logits(x, y, pos_weight=other)
+        if name == "class_weight":
+            return F.cross_entropy(x, np.array([0, 1]), weight=other)
         return getattr(F, name)(x, other)
 
-    if name == "bce":
+    if name in ("bce", "class_weight"):
         other = np.array([2.0, 3.0])
     loss().backward()
     want, x.grad = x.grad, None
