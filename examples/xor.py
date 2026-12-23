@@ -50,7 +50,9 @@ def build(kind: str) -> nn.Module:
 
 
 def train(kind: str, seed: int = SEED) -> tuple[nn.Module, list[float], float]:
-    """Train ``'linear'`` or ``'mlp'`` on XOR; returns ``(model, losses, accuracy)``."""
+    """Train ``'linear'`` or ``'mlp'`` on XOR; returns ``(model, losses, accuracy)``. ``losses[k]``
+    is the loss after ``k`` updates, so ``losses[0]`` is the initial loss and ``losses[-1]``
+    belongs to the returned model, as ``accuracy`` does."""
     dc.manual_seed(seed)
     x_np, y_np = synthetic.make_xor()
     x, y = dc.tensor(x_np), dc.tensor(y_np.astype(np.float32).reshape(-1, 1))
@@ -64,8 +66,10 @@ def train(kind: str, seed: int = SEED) -> tuple[nn.Module, list[float], float]:
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
-    with dc.no_grad():
-        pred = (model(x).data > 0).ravel().astype(np.int64)
+    with dc.no_grad():  # one forward of the final model gives both its loss and its accuracy
+        logits = model(x)
+        losses.append(criterion(logits, y).item())
+    pred = (logits.data > 0).ravel().astype(np.int64)
     return model, losses, float(np.mean(pred == y_np))
 
 
@@ -127,6 +131,7 @@ def main(argv: list[str] | None = None) -> dict:
         kind: {"accuracy": acc, "final_loss": losses[-1]} for kind, (_, losses, acc) in runs.items()
     }
     results["seeds_solved"] = {"solved": solved, "of": args.seeds}
+    results["train_loss_convention"] = "train_loss[k] is the loss after k updates (0 = initial)"
     training.run_record(
         out / "record.json",
         model=runs["mlp"][0],

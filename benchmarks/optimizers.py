@@ -13,7 +13,9 @@ Problems (float64, full batch, deterministic):
 Learning rates are fixed per problem and optimizer in ``LR`` (common textbook settings, not
 tuned per optimizer; SGD's quadratic rate stays below the stability limit ``2 / 100``).
 Reported per run: the full loss curve, the first step whose loss is below the threshold (null
-if never), the final loss and the wall time of all steps.
+if never), the final loss and the wall time of all steps. ``loss_curve[k]`` is the loss after ``k``
+updates: entry 0 is the initial loss, and entry ``steps`` is the loss of the final model,
+evaluated once after the timer stops. The threshold search covers all ``steps + 1`` entries.
 
 Run: ``python benchmarks/optimizers.py [--quick] [--threads 1|default|both]``
 """
@@ -44,6 +46,7 @@ LR = {
     "xor_mlp": {"SGD": 0.5, "SGD+momentum": 0.1, "Adam": 0.05, "AdamW": 0.05},
 }
 STEPS = {"quadratic": 300, "linear_regression": 300, "xor_mlp": 1000}
+CURVE_CONVENTION = "loss_curve[k] is the loss after k updates; loss_curve[0] is the initial loss"
 QUICK_STEPS = {"quadratic": 50, "linear_regression": 50, "xor_mlp": 100}
 
 
@@ -94,7 +97,7 @@ def train(name: str, opt_name: str, steps: int) -> dict[str, Any]:
     model, loss_fn, threshold = problem(name)  # identical start for every optimizer
     initial = {k: v.copy() for k, v in model.state_dict().items()}
     optimizer = OPTIMIZERS[opt_name](model.parameters(), LR[name][opt_name])
-    losses = []
+    losses = []  # losses[k]: the loss after k updates
     start = time.perf_counter()
     for _ in range(steps):
         optimizer.zero_grad()
@@ -103,12 +106,15 @@ def train(name: str, opt_name: str, steps: int) -> dict[str, Any]:
         optimizer.step()
         losses.append(loss.item())
     elapsed = time.perf_counter() - start
+    with dc.no_grad():  # the loop only saw the loss before each update: add the final model's
+        losses.append(loss_fn(model).item())
     hit = next((i for i, v in enumerate(losses) if v < threshold), None)
     return {
         "lr": LR[name][opt_name],
         "threshold": threshold,
         "steps": steps,
         "steps_to_threshold": hit,
+        "initial_loss": losses[0],
         "final_loss": losses[-1],
         "runtime_s": elapsed,
         "loss_curve": losses,
@@ -118,7 +124,11 @@ def train(name: str, opt_name: str, steps: int) -> dict[str, Any]:
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
     steps = QUICK_STEPS if args.quick else STEPS
-    results: dict[str, Any] = {"dtype": "float64", "problems": {}}
+    results: dict[str, Any] = {
+        "dtype": "float64",
+        "loss_curve_convention": CURVE_CONVENTION,
+        "problems": {},
+    }
     for name in STEPS:
         results["problems"][name] = {}
         starts = []
