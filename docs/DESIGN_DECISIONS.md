@@ -876,8 +876,10 @@ loads the data from `--root` before it starts any worker. Rejected: parsing `--r
 ### Step 8 integration (step 8M, 2026-12-23)
 
 **D105. BLAS threads: finding and reporting (2026-12-23, refines D30).** `scripts/thread_scaling.py` timed the example
-MLP (10,000 images) and CNN (2,000 images) at 1, 2, 4, 8 threads and unset, 3 rounds, with only the desktop session
-open. Raw data: `docs/results/threads/20261223T132044Z.json`; table and advice: docs/LIMITATIONS.md.
+MLP (10,000 images) and CNN (2,000 images) at 1, 2, 4, 8 threads and unset, 3 rounds. The machine was not idle: the
+load average before the run was 3.37, 5.84 and 4.58 (over 1, 5 and 15 minutes). Raw data:
+`docs/results/threads/20261223T132044Z.json`; table and advice: docs/LIMITATIONS.md. (Corrected in step 7c: this entry
+said that only the desktop session was open. The findings stand.)
 - *Finding.* On the 22-CPU laptop used here (Core Ultra 7 155H: 6 performance cores with two threads each, 10 slower
   cores), 1 to 4 threads are within about 20 % of each other. Unset means 22 OpenBLAS threads, and that is the
   slowest setting: median MLP epoch 194 ms against 124 ms at 1 thread and 102 ms at 4; CNN 1318, 598 and 534 ms.
@@ -898,7 +900,7 @@ open. Raw data: `docs/results/threads/20261223T132044Z.json`; table and advice: 
 - *Not separated.* The performance-core run removes both the slow cores and the contention, so the share of the slow
   cores alone is not known.
 - *Reporting (recommendation).* Keep both D30 configurations. Use the 1-thread numbers as the headline, because they
-  are the most comparable between frameworks and machines. Label the other column "default (22 threads)", never
+  are the most comparable between frameworks and machines. Label the other column "default (22 threads)" (now with both counts, D108), never
   "multi-threaded", and link to this entry. The README should advise `OPENBLAS_NUM_THREADS=4`, or the number of
   performance cores, for training. No setting from 1 to 4 is clearly best, so no third configuration is added. The
   benchmark code is unchanged.
@@ -912,6 +914,26 @@ quadratic. docs/LIMITATIONS.md has the measured scaling (`scripts/split_scaling.
 **D107. The MNIST comparison also covers the CNN (2026-12-23, refines D61).** `mnist_compare --model cnn` trains the
 `mnist_cnn.py` model with its sweep's lr 3e-3 and batch 64, under the same checks (D101) and separate timing and memory
 runs (D102). The final example runs use 1 thread (D105), so each evaluates the test split once.
+
+**D108. Changes after the first final run (2026-12-24, step 7c, refines D30, D101, D105 and D107).** The first run
+(`20261223T175220Z-final`) started on battery, used one seed and did not record enough to explain its surprises.
+- *Seeds.* Run i of `mnist_compare` uses seed i (`--seed` + i) for the initial weights and the batch order, in both
+  frameworks and in both the timing and the memory runs. The D101 checks compare the workers of one run. The driver
+  also stops if two runs share weights or batch order, because the seed then had no effect. With one seed, the
+  spread over the runs showed only that training is deterministic. Rejected: several runs per seed, which repeat each
+  other exactly at a fixed thread count and multiply the running time.
+- *Thread labels.* Every raw file and every `mnist_compare` worker records the OpenBLAS thread count, read from the
+  library, and torch's (None in a DiffCore worker, which never imports torch). The label is now "default (OpenBLAS 22,
+  torch 16 threads)" instead of D105's "default (22 threads)", which hid that the two libraries differ.
+- *Run conditions.* `run_final_measurements.sh` refuses to start on battery; `--force` overrides that and is recorded. The
+  manifest holds every timing constant of `_bench.py`, and temperatures and clock speeds before and after each step.
+  They are not sampled during a step, because a sampler would compete with what is measured.
+- *Report.* `docs/results/final_run.txt` lists the final runs, and the report reads the newest. Comparison accuracies and
+  the accuracies of the final example runs are in separate tables.
+- *Backward of large `mul` and `relu`.* Profiled, no code changed. The causes are page faults and mispredicted branches,
+  not a needless copy in the engine. docs/LIMITATIONS.md has the measurement. Rejected: skipping the copy into `.grad`
+  for arrays that look unshared. A backward rule may return an array that something else still uses (D82), and the page
+  faults would remain.
 
 ## Acknowledgements
 
