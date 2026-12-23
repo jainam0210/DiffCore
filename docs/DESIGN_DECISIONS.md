@@ -873,6 +873,42 @@ torch cannot reproduce the mask of `dropout`. Cases that `--quick` leaves out ar
 fetched into the default cache whatever `--root` said. The prefetch is removed: `mnist_compare.py` already
 loads the data from `--root` before it starts any worker. Rejected: parsing `--root` in the script as well.
 
+### Step 8 integration (step 8M, 2026-12-23)
+
+**D105. BLAS threads: finding and reporting (2026-12-23, refines D30).** `scripts/thread_scaling.py` timed the example
+MLP (10,000 images) and CNN (2,000 images) at 1, 2, 4, 8 threads and unset, 3 rounds, with only the desktop session
+open. Raw data: `docs/results/threads/20261223T132044Z.json`; table and advice: docs/LIMITATIONS.md.
+- *Finding.* On the 22-CPU laptop used here (Core Ultra 7 155H: 6 performance cores with two threads each, 10 slower
+  cores), 1 to 4 threads are within about 20 % of each other. Unset means 22 OpenBLAS threads, and that is the
+  slowest setting: median MLP epoch 194 ms against 124 ms at 1 thread and 102 ms at 4; CNN 1318, 598 and 534 ms.
+- *Little to gain.* BLAS takes 44 of the 122 ms of a traced MLP epoch at 1 thread, and 90 of 554 ms for the CNN. The
+  rest is Python and single-threaded NumPy. The matrices are small: the largest MLP product is (128, 784) @ (784, 128).
+- *Cause of the slowdown.* OpenBLAS splits a product over all its threads and waits for the last one. With one thread
+  per logical CPU nothing is left for other processes, so threads get descheduled and the others wait. The
+  median large product stays fast (179 us, against 234 us at 1 thread), but the total BLAS time of an epoch rises from
+  44 to 183 ms: a few calls stall. The three rounds had 1129, 2765 and 5335 involuntary context switches and epochs of
+  159, 195 and 319 ms, in that order. Restricted to the performance cores (12 threads, the other CPUs free) there
+  were about 20 switches, and an epoch took 103 ms.
+- *Second effect.* Idle OpenBLAS threads spin for about 0.1 s after each call. Training calls BLAS more often
+  than that, so all 22 threads stay busy (21 CPU seconds per second), and a pure Python loop runs 1.3 times slower
+  beside them. Spinning is not the main cause: with `OPENBLAS_THREAD_TIMEOUT=4` it disappears, but epochs get slower
+  (504 ms), because sleeping threads must be woken for every product.
+- *Not the RSS monitor.* It runs only in `mnist_compare`'s memory runs (D102), never while the clock does. At 1 thread it
+  changed nothing (125 against 124 ms). At 22 threads its effect is within the spread.
+- *Not separated.* The performance-core run removes both the slow cores and the contention, so the share of the slow
+  cores alone is not known.
+- *Reporting (recommendation).* Keep both D30 configurations. Use the 1-thread numbers as the headline, because they
+  are the most comparable between frameworks and machines. Label the other column "default (22 threads)", never
+  "multi-threaded", and link to this entry. The README should advise `OPENBLAS_NUM_THREADS=4`, or the number of
+  performance cores, for training. No setting from 1 to 4 is clearly best, so no third configuration is added. The
+  benchmark code is unchanged.
+
+**D106. REVIEW R25 is deferred (2026-12-23, approved by Jainam in the step 8M instructions).** Backward through n `split`
+chunks allocates n gradients of the size of the whole input. The fix, scattering all chunks into one shared pending
+gradient, changes the engine's accumulation, which is too risky this late. Results are correct and only the cost is
+quadratic. docs/LIMITATIONS.md has the measured scaling (`scripts/split_scaling.py`,
+`docs/results/split_scaling.json`) and the workaround.
+
 ## Acknowledgements
 
 See D31.
