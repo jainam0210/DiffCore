@@ -11,9 +11,10 @@ Acceptance: the MLP reaches 100% accuracy under the documented seed ``SEED = 0``
 ``tests/integration/test_examples.py``). XOR has only four points, so there is no held-out
 split: the accuracy reported is on those four points. ``--seeds N`` additionally reports how
 many of seeds 0..N-1 reach 100%, so the seed is not cherry-picked silently. Writes
-``docs/images/xor_boundaries.png`` and a run record under ``runs/xor/``.
+``xor_boundaries.png`` and a run record to ``runs/xor/<UTC timestamp>/``; ``--docs`` also copies
+the plot into ``docs/images/``.
 
-Run: ``python examples/xor.py [--seed 0] [--seeds 20]``
+Run: ``python examples/xor.py [--seed 0] [--seeds 20] [--docs]``
 """
 
 from __future__ import annotations
@@ -21,7 +22,18 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
-from _common import grid_over, pyplot, run_dir, save_figure
+from _common import (
+    BINARY_COLORS,
+    add_docs_flag,
+    grid_over,
+    probability_colorbar,
+    pyplot,
+    run_dir,
+    save_figure,
+    scatter_labels,
+    shade_probability,
+    style_plane,
+)
 
 import diffcore as dc
 from diffcore import nn, optim, training
@@ -61,6 +73,7 @@ def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--seeds", type=int, default=20, help="robustness check over 0..N-1")
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
 
     runs = {kind: train(kind, args.seed) for kind in ("linear", "mlp")}
@@ -82,33 +95,34 @@ def main(argv: list[str] | None = None) -> dict:
     solved = [s for s in range(args.seeds) if train("mlp", s)[2] == 1.0]
     print(f"MLP reaches 100% for {len(solved)} of {args.seeds} seeds (0..{args.seeds - 1})")
 
+    out = run_dir("xor")
     plt = pyplot()
     if plt is not None:
         xx, yy, flat = grid_over(x_np, margin=0.5)
-        fig, axes = plt.subplots(1, 2, figsize=(10, 4.5))
+        fig, axes = plt.subplots(1, 2, figsize=(10, 5.2), layout="constrained")
         for ax, (kind, (model, _, acc)) in zip(axes, runs.items(), strict=True):
             with dc.no_grad():
                 prob = dc.sigmoid(model(dc.tensor(flat))).data.reshape(xx.shape)
-            ax.contourf(xx, yy, prob, levels=np.linspace(0, 1, 11), cmap="RdBu_r", alpha=0.6)
-            ax.contour(xx, yy, prob, levels=[0.5], colors="k", linewidths=1.5)
-            for cls, marker in [(0, "o"), (1, "s")]:
-                pts = x_np[y_np == cls]
-                ax.scatter(
-                    pts[:, 0],
-                    pts[:, 1],
-                    marker=marker,
-                    s=120,
-                    edgecolor="k",
-                    c="tab:blue" if cls == 0 else "tab:red",
-                    label=f"label {cls}",
-                )
+            shading = shade_probability(ax, xx, yy, prob)
+            if np.abs(prob - 0.5).max() < 1e-3:  # flat: a 0.5 contour would only trace rounding
+                takeaway = "p = 0.5 everywhere: no boundary learned"
+            else:
+                ax.contour(xx, yy, prob, levels=[0.5], colors="k", linewidths=1.5)
+                takeaway = f"the learned boundary classifies {round(4 * acc)} of 4 points"
+            scatter_labels(ax, x_np, y_np, BINARY_COLORS, size=120)
+            style_plane(ax, tick_step=0.5)
             name = "Linear(2, 1)" if kind == "linear" else f"Linear-Tanh-Linear ({HIDDEN} hidden)"
-            title = f"{name}: accuracy {acc:.2f}\nmax |p - 0.5| on the points = {spread[kind]:.0e}"
-            ax.set(title=title, xlabel="x1", ylabel="x2")
-            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2)
-        save_figure(fig, "xor_boundaries.png")
+            ax.set_title(f"{name}\n{takeaway}")
+        probability_colorbar(fig, shading, list(axes))
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="outside lower center", ncol=2)
+        if mlp_ok and runs["linear"][2] < 1.0:
+            fig.suptitle(
+                "XOR needs a hidden layer: no straight line separates the labels", fontsize=14
+            )
+            fig.get_layout_engine().set(h_pad=0.12)
+        save_figure(fig, "xor_boundaries.png", out, args.docs)
 
-    out = run_dir("xor")
     results = {
         kind: {"accuracy": acc, "final_loss": losses[-1]} for kind, (_, losses, acc) in runs.items()
     }

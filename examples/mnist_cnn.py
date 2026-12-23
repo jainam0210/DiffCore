@@ -15,18 +15,20 @@ saved, reloaded into a freshly built model and checked for identical predictions
 ``mnist_mlp.py``.
 
 Hyperparameters: ``--sweep`` trains every learning rate in ``SWEEP_LRS`` with batch ``BATCH``
-for ``--epochs`` epochs and reports validation accuracy per epoch; it never loads the test split.
+for ``--epochs`` epochs (default ``SWEEP_EPOCHS``) and reports validation accuracy per epoch; it
+never loads the test split.
 The defaults below are its choice (see ``LR`` and ``EPOCHS``, which name the sweep record).
 
 ``--limit N`` trains on the first N training images only (development runs). ``--skip-test``
 never touches the test split. ``--synthetic`` uses ``synthetic.make_fake_digits`` instead of
 MNIST (D59).
 
-Writes ``runs/mnist_cnn/<UTC timestamp>/`` (``record.json``, ``model.npz``, ``logits.npy``) and
-``mnist_cnn_loss.png``: into ``docs/images/`` for a full run, into the run directory for a
-development run (``--limit``, ``--skip-test`` or ``--synthetic``).
+Writes ``runs/mnist_cnn/<UTC timestamp>/`` (``record.json``, ``model.npz``, ``logits.npy`` and
+``mnist_cnn_loss.png``). ``--docs`` also copies the plot into ``docs/images/``; it is refused for
+development runs (``--limit``, ``--skip-test``, ``--synthetic``) and for ``--sweep``.
 
-Run: ``python examples/mnist_cnn.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]``
+Run: ``python examples/mnist_cnn.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]
+[--docs]``
 """
 
 from __future__ import annotations
@@ -36,17 +38,27 @@ import json
 import time
 
 import numpy as np
-from _common import pyplot, run_dir, save_figure
+from _common import add_docs_flag, pyplot, run_dir, save_figure
 from mnist_mlp import build as build_mlp
-from mnist_mlp import limit_train, load_split, logits, sweep, train
+from mnist_mlp import (
+    limit_train,
+    load_split,
+    logits,
+    plot_loss_and_accuracy,
+    refuse_docs_for_dev_runs,
+    sweep,
+    train,
+)
 
 from diffcore import nn, training
 
-# Chosen by `--sweep --epochs 5` on the validation split (seed 0, batch 64, lr in SWEEP_LRS): the
-# highest validation accuracy, 0.9886, was lr 3e-3 after epoch 5 (runs/mnist_cnn_sweep/
-# 20261219T200529Z). Epoch 5 is the sweep's upper bound, so longer training was not explored.
+# Chosen by `--sweep` (5 epochs) on the validation split (seed 0, batch 64, lr in SWEEP_LRS): the
+# highest validation accuracy, 0.9886, was lr 3e-3 after epoch 5
+# (docs/results/sweeps/mnist_cnn_20261219T200529Z.json). Epoch 5 is the sweep's upper
+# bound, so longer training was not explored.
 LR, EPOCHS, BATCH = 3e-3, 5, 64
-SWEEP_LRS = (1e-3, 3e-3)
+SWEEP_LRS, SWEEP_EPOCHS = (1e-3, 3e-3), 5
+EPOCHS_HELP = f"default {EPOCHS}, or {SWEEP_EPOCHS} with --sweep"
 
 
 def build() -> nn.Sequential:
@@ -66,7 +78,7 @@ def build() -> nn.Sequential:
 
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--epochs", type=int, default=None, help=EPOCHS_HELP)
     parser.add_argument("--lr", type=float, default=LR)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
@@ -75,7 +87,11 @@ def main(argv: list[str] | None = None) -> dict:
     parser.add_argument("--sweep", action="store_true", help="choose lr/epochs on val only")
     parser.add_argument("--skip-test", action="store_true", help="never touch the test split")
     parser.add_argument("--no-mlp", action="store_true", help="skip the MLP comparison run")
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
+    refuse_docs_for_dev_runs(parser, args)
+    if args.epochs is None:
+        args.epochs = SWEEP_EPOCHS if args.sweep else EPOCHS
 
     images = limit_train(
         {s: load_split(s, args.synthetic, args.root, flatten=False) for s in ("train", "val")},
@@ -147,18 +163,15 @@ def main(argv: list[str] | None = None) -> dict:
     results["logits_split"] = split
     print(f"saved {out / 'model.npz'}; reloaded model gives identical {split} logits: {same}")
 
-    plot_dir = out if (args.limit is not None or args.skip_test or args.synthetic) else None
     plt = pyplot()
     if plt is not None:
-        epochs = np.arange(1, len(history.train_loss) + 1)
-        fig, ax = plt.subplots(figsize=(6.5, 4))
-        ax.plot(epochs, history.train_loss, marker="o", label="CNN train loss")
-        ax.plot(epochs, history.val_loss, marker="o", label="CNN val loss")
+        curves = {"CNN": history}
+        title = f"CNN on {source}: {results['cnn']['val_accuracy']:.2%} validation accuracy"
         if "mlp" in results:
-            ax.plot(epochs, mlp_history.val_loss, "--", marker="o", label="MLP val loss")
-        ax.set(xlabel="epoch", ylabel="cross-entropy", title=f"CNN on {source}", xticks=epochs)
-        ax.legend()
-        save_figure(fig, "mnist_cnn_loss.png", plot_dir)
+            curves["MLP"] = mlp_history
+            title += f", against {results['mlp']['val_accuracy']:.2%} for the MLP"
+        fig = plot_loss_and_accuracy(plt, curves, title)
+        save_figure(fig, "mnist_cnn_loss.png", out, args.docs)
 
     training.run_record(
         out / "record.json",

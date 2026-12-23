@@ -8,9 +8,10 @@ descent (SPEC 4):
 Acceptance: both learn parameters within 0.05 of the truth. The learning rate and step count
 were set by checking the validation set only (a second draw with another seed): at LR = 0.1 and
 100 steps its MSE sits at the noise floor (noise std 0.1, so MSE about 0.01). Writes
-``docs/images/linear_regression_loss.png`` and a run record under ``runs/linear_regression/``.
+``linear_regression_loss.png`` and a run record to ``runs/linear_regression/<UTC timestamp>/``;
+``--docs`` also copies the plot into ``docs/images/``.
 
-Run: ``python examples/linear_regression.py [--seed 0]``
+Run: ``python examples/linear_regression.py [--seed 0] [--docs]``
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
-from _common import pyplot, run_dir, save_figure
+from _common import add_docs_flag, pyplot, run_dir, save_figure
 
 import diffcore as dc
 from diffcore import nn, optim, training
@@ -26,13 +27,14 @@ from diffcore.data import synthetic
 
 TRUE_W, TRUE_B = (3.0, -2.0), 0.5
 LR, STEPS = 0.1, 100
+NOISE = 0.1
 TOLERANCE = 0.05
 
 
 def make_data(seed: int) -> dict[str, np.ndarray]:
-    x, y = synthetic.make_regression(500, weights=TRUE_W, bias=TRUE_B, noise=0.1, seed=seed)
+    x, y = synthetic.make_regression(500, weights=TRUE_W, bias=TRUE_B, noise=NOISE, seed=seed)
     x_val, y_val = synthetic.make_regression(
-        200, weights=TRUE_W, bias=TRUE_B, noise=0.1, seed=seed + 1
+        200, weights=TRUE_W, bias=TRUE_B, noise=NOISE, seed=seed + 1
     )
     return {"x": x, "y": y, "x_val": x_val, "y_val": y_val}
 
@@ -80,6 +82,7 @@ def val_mse(w: np.ndarray, b: float, data: dict[str, np.ndarray]) -> float:
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=0)
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
     data = make_data(args.seed)
 
@@ -98,16 +101,25 @@ def main(argv: list[str] | None = None) -> dict:
             f"at {TOLERANCE}); val MSE {val_mse(w, b, data):.5f}"
         )
 
+    out = run_dir("linear_regression")
     plt = pyplot()
     if plt is not None:
-        fig, ax = plt.subplots(figsize=(6, 4))
+        worst = max(r["max_abs_error"] for r in results.values())
+        verdict = "recover" if worst <= TOLERANCE else "do not both recover"
+        fig, ax = plt.subplots(figsize=(6.5, 4))
         ax.plot(loss_hand, label="raw tensor ops + manual update")
         ax.plot(loss_opt, "--", label="nn.Linear + optim.SGD")
-        ax.set(xlabel="step", ylabel="training MSE", yscale="log", title="Linear regression")
+        ax.axhline(NOISE**2, color="0.4", ls=":", label=f"noise variance ({NOISE**2:g})")
+        ax.set(
+            xlabel="step",
+            ylabel="training MSE",
+            yscale="log",
+            title=f"Both training loops {verdict} the true weights and bias\n"
+            f"(largest parameter error {worst:.3f})",
+        )
         ax.legend()
-        save_figure(fig, "linear_regression_loss.png")
+        save_figure(fig, "linear_regression_loss.png", out, args.docs)
 
-    out = run_dir("linear_regression")
     history = training.History(train_loss=loss_opt)
     training.run_record(
         out / "record.json",
