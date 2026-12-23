@@ -24,6 +24,7 @@ __all__ = ["FORMAT_VERSION", "save", "load"]
 FORMAT_VERSION = 1
 
 _META = "__diffcore_meta__"
+_META_FIELDS = ("format_version", "diffcore_version", "kind", "dtypes", "shapes")  # all required
 _KINDS = ("module", "optimizer")
 
 
@@ -126,10 +127,13 @@ def _read(path: str | PathLike[str]) -> tuple[dict[str, np.ndarray], dict[str, A
         meta = json.loads(raw.tobytes().decode("utf-8"))
         if not isinstance(meta, dict):
             raise ValueError("metadata is not a JSON object")
+        absent = [field for field in _META_FIELDS if field not in meta]
+        if absent:
+            raise ValueError(f"missing metadata field(s) {absent}")
         version = meta["format_version"]
         kind = meta["kind"]
         dtypes, shapes = dict(meta["dtypes"]), dict(meta["shapes"])
-    except (ValueError, KeyError, TypeError) as exc:
+    except (ValueError, TypeError) as exc:
         raise ValueError(f"{where!r} has corrupt metadata: {exc}") from exc
     if version != FORMAT_VERSION:
         raise ValueError(
@@ -188,8 +192,8 @@ def _load(path: str | PathLike[str]) -> tuple[dict[str, Any], dict[str, Any]]:
 
 def load(path: str | PathLike[str]) -> dict[str, Any]:
     """Read a file written by :func:`save` with ``np.load(allow_pickle=False)``, validate the
-    metadata (format version, dtypes, shapes) and return the state dict. Corrupt or foreign
-    files raise ``ValueError`` with a useful message (D24).
+    metadata (every field present, format version, dtypes, shapes) and return the state dict.
+    Corrupt or foreign files raise ``ValueError`` with a useful message (D24, D80).
 
     A module checkpoint gives a flat ``{dotted_name: ndarray}`` dict. An optimizer checkpoint
     gives ``{'state': {index: {name: ndarray}}, 'param_groups': [...]}``, ready for

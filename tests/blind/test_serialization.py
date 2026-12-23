@@ -26,7 +26,10 @@ def manifest(arrays, kind):
     return {
         "format_version": 1,
         "diffcore_version": dc.__version__,
-        "dtypes": {key: str(array.dtype) for key, array in arrays.items()},
+        # Test bug, fixed in step 5M: this wrote dtype names ("float64"), but the format stores
+        # dtype strings ("<f8"). [missing-library-version] was therefore rejected for its dtypes
+        # and passed although the loader accepted a checkpoint without a version.
+        "dtypes": {key: array.dtype.str for key, array in arrays.items()},
         "shapes": {key: list(array.shape) for key, array in arrays.items()},
         "kind": kind,
     }

@@ -199,6 +199,21 @@ def test_metadata_missing_fields(tmp_path: Path) -> None:
         dc.load(path)
 
 
+def test_diffcore_version_is_required(tmp_path: Path) -> None:
+    """D80: a checkpoint written by dc.save that lacks only ``diffcore_version`` is rejected."""
+    path = tmp_path / "m.npz"
+    dc.save(_mlp().state_dict(), path)
+    with np.load(path, allow_pickle=False) as npz:
+        arrays = {name: npz[name] for name in npz.files if name != "__diffcore_meta__"}
+    meta = _meta(path)
+    _write_npz(path, arrays, meta)
+    assert dc.load(path).keys() == arrays.keys()  # the rewritten archive itself is valid
+    del meta["diffcore_version"]
+    _write_npz(path, arrays, meta)
+    with pytest.raises(ValueError, match=r"missing metadata field\(s\) \['diffcore_version'\]"):
+        dc.load(path)
+
+
 def _good_meta(arrays: dict[str, np.ndarray], **changes) -> dict:
     meta = {
         "format_version": 1,

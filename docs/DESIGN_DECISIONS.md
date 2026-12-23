@@ -698,6 +698,15 @@ and `CosineAnnealingLR` can be imported from `diffcore.optim`, next to the optim
 classes as in `optim.lr_scheduler`, which keeps working, and their signatures are unchanged. The base
 class `LRScheduler` stays in `optim.lr_scheduler` only.
 
+**D80. `diffcore_version` is required in checkpoints (2026-12-23, refines D24).** `dc.load` and
+`Module.load` raise `ValueError` when the metadata lacks `diffcore_version`, as they already did for
+`format_version`, `kind`, `dtypes` and `shapes`; the message lists every missing field. Before, a file
+without it loaded silently, although D24 lists it as part of the format. Only its presence is checked: the
+value is informational, and compatibility is decided by `format_version` alone. `dc.save` has always
+written the field, so its files are unaffected and `FORMAT_VERSION` stays 1. Rejected: treating it as
+optional, which lets a file that `dc.save` cannot have written pass validation; comparing it with the
+running version, which would refuse good checkpoints after every release.
+
 ## Acknowledgements
 
 See D31.
