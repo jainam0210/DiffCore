@@ -60,25 +60,28 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 
 | Op | Forward | Backward | Edge cases and conventions | Tests |
 |---|---|---|---|---|
+| `matmul(a, b)` | `np.matmul`: 1-D operands are promoted and squeezed, batch dims broadcast | `g b^T`, `a^T g`, reduced with `unbroadcast` over batch dims (D10) | shapes are checked before NumPy runs: differing inner dimensions, batch dimensions that do not broadcast and 0-d operands raise `ValueError` naming both shapes and the reason (D69) | G `test_ops.py`, R `test_ops_reference.py`, U `test_shape_errors.py` |
 | `dot(a, b)` | `np.dot` on two 1-D tensors | `g b`, `g a` | anything other than equal-length 1-D tensors raises `ValueError`. Mixed float dtypes promote as in NumPy (torch raises) | G `test_ops_linalg.py`, R `test_ops_linalg_reference.py`, U |
 
 ### Functional (`src/diffcore/functional.py`, D16, D19)
 
 All losses take `reduction='mean' | 'sum' | 'none'`; any other value raises `ValueError`. Input/target shape
 mismatches raise `ValueError` naming both shapes. Integer targets for `mse_loss`, `l1_loss` or the BCE losses, and
-float targets for `nll_loss`, raise `ValueError`. Mixed float32/float64 follows NumPy promotion; torch accepts it too.
+float targets for `nll_loss`, raise `ValueError`. A target of the wrong dtype or shape for `cross_entropy` or
+`nll_loss` gets a message naming both valid forms, integer class indices `(N,)` and probabilities `(N, C)` (D68).
+Mixed float32/float64 follows NumPy promotion; torch accepts it too.
 
 | Function | Computation | Gradient | Conventions | Tests |
 |---|---|---|---|---|
 | `mse_loss` | composed: `(x - y)^2`, then reduce | from the ops. The target gets a gradient too | | G `test_functional_gradcheck.py`, R `test_functional_reference.py`, U `test_functional_validation.py` |
 | `l1_loss` | composed: `abs(x - y)` | from the ops | **gradient 0 at zero error** (D19, via `abs'(0) = 0`) | G, R, U |
-| `binary_cross_entropy` | fused: `-(y max(log p, -100) + (1-y) max(log(1-p), -100))` | input: `g (p - y) / max(p (1-p), eps)` with **eps = float32(1e-12)**. Target: `g (log(1-p) - log p)`, unclamped | each log term is **clamped at -100** (D14, torch). torch stores eps as a float32 constant, and DiffCore uses the same value so float64 gradients at p in {0, 1} match exactly. Inputs outside [0, 1] or nan raise `ValueError` (torch raises) | G, R (incl. p = 0, 1), U |
+| `binary_cross_entropy` | fused: `-(y max(log p, -100) + (1-y) max(log(1-p), -100))` | input: `g (p - y) / max(p (1-p), eps)` with **eps = float32(1e-12)**. Target: `g (log(1-p) - log p)`, unclamped | each log term is **clamped at -100** (D14, torch). torch stores eps as a float32 constant, and DiffCore uses the same value so float64 gradients at p in {0, 1} match exactly. Inputs outside [0, 1] or nan raise `ValueError` (torch raises) naming the with-logits loss | G, R (incl. p = 0, 1), U |
 | `binary_cross_entropy_with_logits` | fused (D14): `(1-y) x + (1 + (pw-1) y)(log1p(exp(-\|x\|)) + max(-x, 0))`, which equals `max(x,0) - x y + log1p(exp(-\|x\|))` without `pos_weight` | input: `g ((1 + (pw-1) y) sigmoid(x) - pw y)`. Target: `g ((pw-1) softplus(-x) - x)` | `pos_weight` broadcasts against the input. It gets **no gradient**: one that requires grad raises `NotImplementedError` (torch raises too). The target shape must equal the input shape | G (4 pos_weight shapes), R (extremes +-1e4), U |
 | `cross_entropy`, index targets | **one fused node** on `(N, C)` logits: per-sample `-w[t] log_softmax(x)[i, t]` | `(softmax - onehot) w[t] g`. For mean with no weight that is `(softmax - onehot)/N` (D14) | `'mean'` divides by `sum(w[t])` (torch). Targets outside `[0, C)` raise `IndexError`. Only `(N, C)` input is supported | G, R (incl. logits +-1e4), U |
 | `cross_entropy`, probability targets | `-(w y log_softmax(x)).sum(axis=1)` on the fused log_softmax | from the ops. The target gets a gradient | `'mean'` divides by **N**, even with `weight` (torch). One-hot targets give the same value as index targets for `'sum'` | G, R, U |
 | `nll_loss` | fused gather: `-w[t] x[i, t]` | scatters `-w[t] g` | the same weighting, range checks and `(N, C)` restriction as cross_entropy | G, R, U |
 | `weight` (cross_entropy, nll_loss) | per-class constant `(C,)` | none | one that requires grad raises `NotImplementedError` instead of silently dropping the gradient (rule 6; torch raises) | U |
-| `linear(x, w, b)` | `x @ w.T + b` | from matmul, transpose and add (`unbroadcast` for `b`) | any number of leading batch dims, and 1-D `x` | G, R, U |
+| `linear(x, w, b)` | `x @ w.T + b` | from matmul, transpose and add (`unbroadcast` for `b`) | any number of leading batch dims, and 1-D `x`. A last dim of `x` other than `in` raises `ValueError` naming the weight shape; `nn.Linear` names itself and `in_features` (D69) | G, R, U |
 | `dropout(x, p, training, generator)` | `x * mask / (1 - p)` with `mask = U[0,1) >= p` from D21's generator or `generator` | `g * mask / (1 - p)` | `training=False` or `p = 0` returns `x` itself. `p = 1` gives zeros (`x * 0`). `p` outside [0, 1] raises. torch's random stream is not reproduced (D21): the reference test applies DiffCore's mask with torch's formula | G (fixed generator), R `test_dropout_matches_torch_formula`, U |
 | `flatten` | delegates to `dc.flatten` | | | G, R |
 

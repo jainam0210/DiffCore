@@ -12,13 +12,15 @@ bottom. There are four node kinds, each with its own style:
 
 Edges run tensor -> op -> result. A grad-requiring tensor consumed by more than one op input is
 where gradient paths merge in backward (its gradient is the sum over those paths); it gets a dark
-red border and a ``grad sums N paths`` line. Python scalar operands are not drawn.
+red border and a ``grad sums N paths`` line. Python scalar operands have no node of their own: they
+are written on the op, as in ``Pow (^2)`` or ``Mul (×0.5)`` (D74).
 """
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,10 @@ _STYLE = {
 }
 _MERGE_STYLE = 'color="#990000", penwidth=2'
 _ROOT_STYLE = "penwidth=2.5"
+# How a scalar operand reads next to its op: the symbol goes between the operands, and "…" stands
+# for the tensor when the scalar comes first and the order matters (``2 ** x`` is ``2^…``).
+_SYMBOLS = {"Add": "+", "Sub": "−", "Mul": "×", "Div": "÷", "Pow": "^"}
+_COMMUTATIVE = {"Add", "Mul"}
 _INSTALL_HINT = (
     "install Graphviz (Debian/Ubuntu: 'sudo apt install graphviz', macOS: 'brew install "
     "graphviz', conda: 'conda install -c conda-forge graphviz')"
@@ -61,6 +67,45 @@ def _values(arr: np.ndarray, max_elems: int) -> str:
     if flat.size > max_elems:
         items.append("...")
     return "[" + ", ".join(items) + "]"
+
+
+def _shape_text(t: Tensor) -> str:
+    return str(t.shape) if t.ndim else "scalar"
+
+
+def _op_label(op: Any) -> str:
+    """The op name plus its scalar operands, if any: ``Add``, ``Pow (^2)``, ``Div (1÷…)``."""
+    if not op._scalars:
+        return op.name
+    texts = []
+    for position, value in op._scalars:
+        value = value.item() if isinstance(value, np.generic) else value
+        text = f"{value:.6g}" if isinstance(value, float) else str(value)
+        if op.name == "Where":  # where(cond, a, b): say which branch the scalar is
+            text = f"{'true' if position == 1 else 'false'}: {text}"
+        texts.append(text)
+    symbol = _SYMBOLS.get(op.name)
+    if symbol is None or len(texts) != 1:
+        return f"{op.name} ({', '.join(texts)})"
+    if position == 0 and op.name not in _COMMUTATIVE:
+        return f"{op.name} ({text}{symbol}…)"
+    return f"{op.name} ({symbol}{f'({text})' if text.startswith('-') else text})"
+
+
+def _names_by_id(names: Mapping[str, Tensor] | None) -> dict[int, str]:
+    """``{id(tensor): name}``; the first name wins when a tensor is listed twice."""
+    if names is None:
+        return {}
+    if not isinstance(names, Mapping) or not all(
+        isinstance(k, str) and isinstance(t, Tensor) for k, t in names.items()
+    ):
+        raise TypeError(
+            "names must map names to tensors, e.g. names=dict(model.named_parameters())"
+        )
+    by_id: dict[int, str] = {}
+    for name, t in names.items():
+        by_id.setdefault(id(t), name)
+    return by_id
 
 
 def _kind(t: Tensor) -> str:
@@ -110,23 +155,35 @@ def _collect(root: Tensor) -> tuple[list[Tensor], list[Any], list[tuple[int, int
 
 
 def to_dot(
-    tensor: Tensor, show_data: bool = False, show_grad: bool = True, max_elems: int = 6
+    tensor: Tensor,
+    show_data: bool | None = None,
+    show_grad: bool = True,
+    max_elems: int = 6,
+    *,
+    names: Mapping[str, Tensor] | None = None,
 ) -> str:
     """Return a DOT graph of everything ``tensor`` depends on: parameter leaves, input leaves,
     intermediate tensors and op nodes styled differently; labels carry name, shape, dtype and,
     optionally, up to ``max_elems`` values and gradients. Works after ``backward()`` because
     parent links survive graph freeing (D9, D25).
 
-    Each tensor label holds its ``name`` (if set), its kind, shape and dtype; with ``show_data``
-    its values, and with ``show_grad`` its ``.grad`` when one exists (leaves, or tensors that
-    called ``retain_grad``). Tensors whose gradient sums several backward paths are marked
-    ``grad sums N paths``. The output is deterministic for a given graph (nodes are numbered in
-    discovery order), so it can be diffed and tested. ``max_elems`` must be at least 1.
+    Each tensor label holds its name (if it has one), its kind, shape (``scalar`` for 0-d) and
+    dtype, its values, and with ``show_grad`` its ``.grad`` when one exists (leaves, or tensors
+    that called ``retain_grad``). Values are shown for tensors with at most ``max_elems``
+    elements by default (``show_data=None``); True shows them for every tensor, truncated to
+    ``max_elems``, and False for none (D75). The name is ``Tensor.name``, unless ``names`` maps
+    another one to the tensor: ``names=dict(model.named_parameters())`` labels parameters with
+    their dotted names (D73). Entries of ``names`` that are not in the graph are ignored.
+    Op labels include Python scalar operands (D74). Tensors whose gradient sums several backward
+    paths are marked ``grad sums N paths``. The output is deterministic for a given graph (nodes
+    are numbered in discovery order), so it can be diffed and tested. ``max_elems`` must be at
+    least 1.
     """
     if not isinstance(tensor, Tensor):
         raise TypeError(f"to_dot expects a Tensor, got {type(tensor).__name__}")
     if not isinstance(max_elems, int) or max_elems < 1:
         raise ValueError(f"to_dot: max_elems must be a positive int, got {max_elems!r}")
+    by_id = _names_by_id(names)
     tensors, ops, edges = _collect(tensor)
     uses = [0] * len(tensors)
     for kind_from, i, _, _ in edges:
@@ -144,9 +201,10 @@ def to_dot(
         role = "output" if i == 0 and kind == "intermediate" else kind
         if kind == "constant":
             role = "input (no grad)"
-        label = [t.name] if t.name is not None else []
-        label.append(f"{role} {t.shape} {t.dtype}")
-        if show_data:
+        name = by_id.get(id(t), t.name)
+        label = [name] if name is not None else []
+        label.append(f"{role} {_shape_text(t)} {t.dtype}")
+        if t.size <= max_elems if show_data is None else show_data:
             label.append("data " + _values(t.data, max_elems))
         if show_grad and t.grad is not None:
             label.append("grad " + _values(t.grad, max_elems))
@@ -160,7 +218,7 @@ def to_dot(
             attrs.append(_ROOT_STYLE)
         lines.append(f"  t{i} [{', '.join(attrs)}];")
     for j, op in enumerate(ops):
-        lines.append(f'  op{j} [label="{_escape(op.name)}", {_STYLE["op"]}];')
+        lines.append(f'  op{j} [label="{_escape(_op_label(op))}", {_STYLE["op"]}];')
     for kind_from, a, _, b in edges:
         src, dst = (f"t{a}", f"op{b}") if kind_from == 0 else (f"op{a}", f"t{b}")
         lines.append(f"  {src} -> {dst};")
@@ -172,13 +230,16 @@ def render(
     tensor: Tensor,
     path: str | PathLike[str],
     format: str = "svg",
-    show_data: bool = False,
+    show_data: bool | None = None,
     show_grad: bool = True,
     max_elems: int = 6,
+    *,
+    names: Mapping[str, Tensor] | None = None,
 ) -> Path:
     """Write the graph to ``path`` using the Graphviz ``dot`` binary and return the output
     path. Without ``dot`` it writes the ``.dot`` source and raises ``RuntimeError`` naming the
-    install command (D25).
+    install command (D25). ``show_data``, ``show_grad``, ``max_elems`` and ``names`` are those of
+    :func:`to_dot`.
 
     ``format`` is passed to ``dot -T`` (``svg``, ``png``, ``pdf``, ...) and must be alphanumeric
     (``ValueError``). The ``.dot`` fallback goes next to ``path`` with its suffix replaced. A
@@ -186,7 +247,9 @@ def render(
     """
     if not isinstance(format, str) or not format.isalnum():
         raise ValueError(f"render: format must be an alphanumeric dot format, got {format!r}")
-    source = to_dot(tensor, show_data=show_data, show_grad=show_grad, max_elems=max_elems)
+    source = to_dot(
+        tensor, show_data=show_data, show_grad=show_grad, max_elems=max_elems, names=names
+    )
     path = Path(path)
     dot = shutil.which("dot")
     if dot is None:
@@ -201,7 +264,7 @@ def render(
         [dot, f"-T{format}", "-o", str(path)],
         input=source,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # labels hold non-ASCII symbols; the locale's encoding may not
         check=False,
     )
     if result.returncode != 0:

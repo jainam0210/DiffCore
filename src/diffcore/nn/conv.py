@@ -41,9 +41,9 @@ class Conv2d(Module):
     ) -> None:
         super().__init__()
         if _pair("dilation", "Conv2d", dilation) != (1, 1):
-            raise ValueError(f"Conv2d: dilation is not supported (D16), got {dilation!r}")
+            raise ValueError(f"Conv2d: dilation is not supported, got {dilation!r}")
         if groups != 1:
-            raise ValueError(f"Conv2d: groups is not supported (D16), got {groups!r}")
+            raise ValueError(f"Conv2d: groups is not supported, got {groups!r}")
         if in_channels <= 0 or out_channels <= 0:
             raise ValueError(
                 f"Conv2d: channel counts must be positive, got ({in_channels}, {out_channels})"

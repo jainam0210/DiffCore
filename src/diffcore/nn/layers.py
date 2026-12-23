@@ -37,7 +37,16 @@ class Linear(Module):
             self.bias = None
 
     def forward(self, x: Tensor) -> Tensor:
-        """Apply the affine map to the last dimension of ``x``."""
+        """Apply the affine map to the last dimension of ``x``, which must have size
+        ``in_features`` (``ValueError`` naming this layer otherwise, D69)."""
+        shape = np.shape(x.data if isinstance(x, Tensor) else x)
+        if not shape or shape[-1] != self.in_features:
+            got = f"last dimension {shape[-1]}" if shape else "a 0-d input"
+            raise ValueError(
+                f"{type(self).__name__}(in_features={self.in_features}, "
+                f"out_features={self.out_features}): expected input of shape "
+                f"(..., {self.in_features}), got {got} (input shape {shape})"
+            )
         # Built from differentiable primitives; the bias add broadcasts over leading dims and
         # its gradient is unbroadcast by Add (D10).
         out = x @ self.weight.T

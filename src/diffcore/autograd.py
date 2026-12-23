@@ -29,6 +29,7 @@ __all__ = [
 ]
 
 F = TypeVar("F", bound=Callable[..., Any])
+_SCALAR = (int, float, np.generic)  # bool is an int
 
 
 # --------------------------------------------------------------------------- grad mode
@@ -156,6 +157,9 @@ class Function(Context):
     one gradient (or None) per positional input. Call ``Cls.apply(*args, **params)``.
     """
 
+    # (position, value) of each Python or NumPy scalar operand, for display only (D74).
+    _scalars: tuple[tuple[int, Any], ...] = ()
+
     def __init__(self) -> None:
         super().__init__()
         self.inputs: tuple[Tensor | None, ...] = ()
@@ -195,6 +199,8 @@ class Function(Context):
                 tensors.append(arg)
                 arrays.append(arg.data)
             else:  # Python scalars stay weakly typed for NEP 50 promotion (D5, D37)
+                if isinstance(arg, _SCALAR):
+                    node._scalars += ((len(tensors), arg),)
                 tensors.append(None)
                 arrays.append(arg)
         out = np.asarray(cls.forward(node, *arrays, **params))

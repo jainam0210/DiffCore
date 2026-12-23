@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -15,6 +15,22 @@ if TYPE_CHECKING:
 __all__ = ["matmul", "dot"]
 
 
+def _check_matmul(a: Any, b: Any) -> None:
+    """Raise ``ValueError`` naming both shapes and the reason they do not fit (D69), instead of
+    NumPy's gufunc-signature message."""
+    sa, sb = np.shape(a), np.shape(b)
+    if not sa or not sb:
+        reason = "0-d operands are not allowed (use * to multiply by a scalar)"
+    elif sa[-1] != (inner := sb[0] if len(sb) == 1 else sb[-2]):
+        reason = f"inner dimensions {sa[-1]} and {inner} differ"
+    else:
+        batch_a, batch_b = sa[:-2], sb[:-2]
+        if all(m == n or 1 in (m, n) for m, n in zip(batch_a[::-1], batch_b[::-1], strict=False)):
+            return
+        reason = f"batch dimensions {batch_a} and {batch_b} do not broadcast"
+    raise ValueError(f"matmul: shapes {sa} and {sb} are incompatible: {reason}")
+
+
 class MatMul(Function):
     """NumPy ``matmul``: 1-D operands are promoted (``(n,)`` to ``(1, n)`` on the left, ``(n, 1)``
     on the right) and the added axis is squeezed from the result; batch dims broadcast. Backward
@@ -22,6 +38,7 @@ class MatMul(Function):
 
     @staticmethod
     def forward(ctx: Context, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        _check_matmul(a, b)
         ctx.save_for_backward(a, b)
         return np.matmul(a, b)
 
@@ -48,12 +65,13 @@ class MatMul(Function):
 class Dot(Function):
     @staticmethod
     def forward(ctx: Context, a: np.ndarray, b: np.ndarray) -> np.ndarray:
-        if np.ndim(a) != 1 or np.ndim(b) != 1:
+        sa, sb = np.shape(a), np.shape(b)
+        if len(sa) != 1 or len(sb) != 1:
+            raise ValueError(f"dot: expected two 1-D tensors, got shapes {sa} and {sb}")
+        if sa != sb:
             raise ValueError(
-                f"dot: expected two 1-D tensors, got shapes {np.shape(a)} and {np.shape(b)}"
+                f"dot: shapes {sa} and {sb} are incompatible: sizes {sa[0]} and {sb[0]} differ"
             )
-        if np.shape(a) != np.shape(b):
-            raise ValueError(f"dot: inconsistent sizes, got shapes {np.shape(a)} and {np.shape(b)}")
         ctx.save_for_backward(a, b)
         return np.dot(a, b)
 
@@ -67,7 +85,8 @@ class Dot(Function):
 def matmul(a: Operand, b: Operand) -> Tensor:
     """Matrix product with NumPy/torch ``matmul`` semantics: 1-D x 1-D is a dot product, 1-D
     operands are promoted and squeezed, and batch dimensions broadcast (torch ``matmul``).
-    Gradients: ``g @ b^T`` and ``a^T @ g``, reduced over broadcast batch dims."""
+    Gradients: ``g @ b^T`` and ``a^T @ g``, reduced over broadcast batch dims. Incompatible shapes
+    and 0-d operands raise ``ValueError`` naming both shapes and the dimensions at fault (D69)."""
     return MatMul.apply(a, b)
 
 

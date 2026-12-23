@@ -5,17 +5,18 @@ semantics are in each docstring and in `docs/DESIGN_DECISIONS.md`. **Built** mea
 in any step; op conventions are in `docs/OPS.md`. A name not yet built would be a stub that raises
 `NotImplementedError("<name>: implemented in step 2/3")`; as of step 3 every name below is built.
 Axis arguments are called `axis`, as in NumPy (D35). The exceptions are `Softmax(dim)`, `LogSoftmax(dim)` and
-`flatten(start_dim, end_dim)`.
+`flatten(start_dim, end_dim)`. Passing `dim=` to a function or method that takes `axis=` raises a `TypeError`
+that says so (D70).
 
 ## `diffcore` (`import diffcore as dc`)
 
 | Group | Names | Status |
 |---|---|---|
-| Tensor | `Tensor(data, dtype=None, requires_grad=False)`: `data`, `grad`, `requires_grad`, `name`, `shape`, `ndim`, `dtype`, `size`, `is_leaf`, `T`, `numpy()`, `item()`, `detach()`, `clone()`, `retain_grad()`, `backward(gradient=None, retain_graph=False)` | Built |
+| Tensor | `Tensor(data, dtype=None, requires_grad=False, *, name=None)` (`name` labels the tensor in `repr` and `viz`, D73): `data`, `grad`, `requires_grad`, `name`, `shape`, `ndim`, `dtype`, `size`, `is_leaf`, `T`, `numpy()`, `item()`, `detach()`, `clone()`, `retain_grad()`, `backward(gradient=None, retain_graph=False)` | Built |
 | Tensor protocol | `+ - * / ** @`, unary `-`, reflected forms, `< <= > >= == !=` (bool tensors, no graph), `hash` (identity), `bool`, `len`, `repr`; augmented assignment raises if `requires_grad` (D38) | Built |
 | Tensor methods | `pow exp log sum mean reshape view transpose matmul relu` | Built |
 | Tensor methods | `sqrt abs clip clamp maximum minimum max min var std logsumexp argmax argmin dot swapaxes flatten squeeze unsqueeze expand broadcast_to split sigmoid tanh softmax log_softmax`, `x[index]` | Built |
-| Constructors | `tensor zeros ones full zeros_like ones_like arange eye rand randn randint from_numpy` | Built |
+| Constructors | `tensor(data, dtype=None, requires_grad=False, *, name=None)`, `zeros ones full zeros_like ones_like arange eye rand randn randint from_numpy` | Built |
 | dtypes | `float32 float64 int32 int64 bool` (NumPy dtype objects, D36) | Built |
 | Grad mode | `no_grad() enable_grad() set_grad_enabled(mode) is_grad_enabled()` | Built |
 | Randomness | `manual_seed(seed)` | Built |
@@ -72,7 +73,7 @@ SHA-256; atomic download; a corrupt cache raises).
 | `diffcore.random` | `manual_seed`, `get_generator` | Built |
 | `diffcore.testing` | `gradcheck`, `GradcheckResult`, `GradcheckError`, `assert_close`, `FLOAT64_TOL`, `FLOAT64_FUSED_TOL`, `FLOAT32_TOL` | Built |
 | `diffcore.serialization` | `FORMAT_VERSION`, `save`, `load` | Built |
-| `diffcore.viz` | `to_dot`, `render` | Built |
+| `diffcore.viz` | `to_dot(tensor, show_data=None, show_grad=True, max_elems=6, *, names=None)`, `render(tensor, path, format='svg', show_data=None, show_grad=True, max_elems=6, *, names=None)`. `show_data=None` shows the values of tensors with at most `max_elems` elements (D75). `names` maps names to tensors, e.g. `dict(model.named_parameters())`, and wins over `Tensor.name` (D73) | Built |
 | `diffcore.training` | `History`, `fit`, `evaluate`, `run_record` | Built |
 | `diffcore.metrics` | `accuracy`, `confusion_matrix`, `mse`, `mae`, `r2` | Built |
 | `diffcore._broadcast` | `unbroadcast(grad, shape)` (internal, used by every rule) | Built |

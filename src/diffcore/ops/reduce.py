@@ -9,7 +9,7 @@ import numpy as np
 from numpy.lib.array_utils import normalize_axis_tuple
 
 from diffcore.autograd import Context, Function
-from diffcore.tensor import Tensor
+from diffcore.tensor import Tensor, _axis_not_dim
 
 if TYPE_CHECKING:
     from diffcore.tensor import Axis, Operand
@@ -181,6 +181,7 @@ def _array(x: Operand) -> np.ndarray:
     return x.data if isinstance(x, Tensor) else np.asarray(x)
 
 
+@_axis_not_dim
 def sum(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Sum over ``axis`` (an int, a tuple of ints, or None for all axes), keeping reduced axes
     as size 1 when ``keepdims`` (torch ``sum(dim, keepdim)``). The gradient broadcasts the upstream
@@ -188,6 +189,7 @@ def sum(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     return Sum.apply(x, axis=axis, keepdims=keepdims)
 
 
+@_axis_not_dim
 def mean(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Arithmetic mean over ``axis`` (torch ``mean(dim, keepdim)``). The gradient is the
     upstream gradient broadcast back and divided by the number of reduced elements. Integer
@@ -195,18 +197,21 @@ def mean(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     return Mean.apply(x, axis=axis, keepdims=keepdims)
 
 
+@_axis_not_dim
 def max(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Maximum over ``axis`` (torch ``amax``). Tied maxima share the gradient evenly (D12); a
     nan in a slice gives nan for the value and for every gradient entry of that slice."""
     return Max.apply(x, axis=axis, keepdims=keepdims)
 
 
+@_axis_not_dim
 def min(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Minimum over ``axis`` (torch ``amin``). Tied minima share the gradient evenly (D12); a
     nan in a slice gives nan for the value and for every gradient entry of that slice."""
     return Min.apply(x, axis=axis, keepdims=keepdims)
 
 
+@_axis_not_dim
 def var(x: Operand, axis: Axis = None, correction: int = 1, keepdims: bool = False) -> Tensor:
     """Variance ``sum((x - mean)**2) / (N - correction)`` over ``axis`` using the two-pass
     formula (torch ``var``, default ``correction=1``; D12, D14). Gradient
@@ -215,6 +220,7 @@ def var(x: Operand, axis: Axis = None, correction: int = 1, keepdims: bool = Fal
     return Var.apply(x, axis=axis, correction=correction, keepdims=keepdims)
 
 
+@_axis_not_dim
 def std(x: Operand, axis: Axis = None, correction: int = 1, keepdims: bool = False) -> Tensor:
     """Standard deviation, ``sqrt(var(x, axis, correction))`` (torch ``std``), as one fused
     node. Gradient ``(x - mean) * g / ((N - correction) * std)``, set to 0 where ``std == 0``
@@ -222,6 +228,7 @@ def std(x: Operand, axis: Axis = None, correction: int = 1, keepdims: bool = Fal
     return Std.apply(x, axis=axis, correction=correction, keepdims=keepdims)
 
 
+@_axis_not_dim
 def logsumexp(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     """Stable ``log(sum(exp(x)))`` over ``axis`` by subtracting the per-slice max; slices that
     are all -inf give -inf, not nan (torch ``logsumexp``; D14). Gradient ``g * softmax(x)``,
@@ -229,12 +236,14 @@ def logsumexp(x: Operand, axis: Axis = None, keepdims: bool = False) -> Tensor:
     return LogSumExp.apply(x, axis=axis, keepdims=keepdims)
 
 
+@_axis_not_dim
 def argmax(x: Operand, axis: int | None = None, keepdims: bool = False) -> Tensor:
     """Index of the maximum along ``axis`` (flattened when None) as an int64 tensor with no graph
     (torch ``argmax``; D34). First occurrence wins on ties; a nan counts as the maximum."""
     return Tensor._make(np.asarray(np.argmax(_array(x), axis=axis, keepdims=keepdims), np.int64))
 
 
+@_axis_not_dim
 def argmin(x: Operand, axis: int | None = None, keepdims: bool = False) -> Tensor:
     """Index of the minimum along ``axis`` (flattened when None) as an int64 tensor with no graph
     (torch ``argmin``; D34). First occurrence wins on ties; a nan counts as the minimum."""

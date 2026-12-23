@@ -6,6 +6,7 @@ import pytest
 
 import diffcore as dc
 from diffcore import functional as F
+from diffcore import nn
 
 LOSSES = ["mse_loss", "l1_loss", "binary_cross_entropy", "binary_cross_entropy_with_logits"]
 
@@ -83,7 +84,7 @@ def test_class_target_validation(name: str) -> None:
         fn(x, dc.tensor([0, 1]))
     with pytest.raises(ValueError, match=r"\(N, C\)"):
         fn(dc.zeros(3, 4, 2), dc.tensor([0, 1, 2]))
-    with pytest.raises(ValueError, match="integers"):
+    with pytest.raises(ValueError, match="integer tensor"):
         fn(x, dc.tensor([True, False, True]))
     with pytest.raises(ValueError, match="weight must have shape"):
         fn(x, dc.tensor([0, 1, 2]), weight=dc.ones(3))
@@ -92,8 +93,52 @@ def test_class_target_validation(name: str) -> None:
 
 
 def test_nll_rejects_float_targets() -> None:
-    with pytest.raises(ValueError, match="integers"):
+    with pytest.raises(ValueError, match="integer tensor"):
         F.nll_loss(dc.zeros(2, 2), dc.zeros(2, 2))
+
+
+INDEX_FORM = r"class-index targets must be an integer tensor of shape \(4,\) "
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("loss", [F.cross_entropy, F.nll_loss, nn.CrossEntropyLoss(), nn.NLLLoss()])
+def test_float_class_indices_name_both_valid_target_forms(loss, dtype: str) -> None:
+    """D68: float class indices must not be answered with "the shapes must be equal"."""
+    target = dc.tensor([0.0, 1.0, 2.0, 1.0], dtype=dtype)
+    expected = INDEX_FORM + rf"\(got {dtype}\); for probability targets pass shape \(4, 3\)"
+    with pytest.raises(ValueError, match=expected):
+        loss(dc.zeros(4, 3), target)
+
+
+def test_nll_sends_probability_targets_to_cross_entropy() -> None:
+    """nll_loss has no probability form, so its message must not suggest passing one to it."""
+    for target in (dc.zeros(4), dc.zeros(4, 3)):
+        with pytest.raises(ValueError, match=r"pass shape \(4, 3\) to cross_entropy"):
+            F.nll_loss(dc.zeros(4, 3), target)
+    with pytest.raises(ValueError) as excinfo:
+        F.cross_entropy(dc.zeros(4, 3), dc.zeros(4))
+    assert "to cross_entropy" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize("dtype", ["int64", "bool"])
+def test_non_float_one_hot_targets_are_told_to_be_floating(dtype: str) -> None:
+    """An int or bool one-hot matrix only lacks the dtype, not the shape."""
+    one_hot = dc.tensor(np.eye(3)[[0, 1, 2, 1]].astype(dtype))
+    with pytest.raises(ValueError, match=r"pass a floating tensor of shape \(4, 3\)"):
+        F.cross_entropy(dc.zeros(4, 3), one_hot)
+    F.cross_entropy(dc.zeros(4, 3), dc.tensor(one_hot, dtype="float32"))  # the advice works
+
+
+@pytest.mark.parametrize("shape", [(5,), (4, 1), (4, 2), ()])
+def test_float_targets_of_any_other_shape_name_both_forms(shape: tuple[int, ...]) -> None:
+    expected = INDEX_FORM + r"\(got float32\); for probability targets pass shape \(4, 3\)"
+    with pytest.raises(ValueError, match=expected):
+        F.cross_entropy(dc.zeros(4, 3), dc.zeros(*shape))
+
+
+def test_bce_on_logits_names_the_logits_loss() -> None:
+    with pytest.raises(ValueError, match="for raw logits use binary_cross_entropy_with_logits"):
+        F.binary_cross_entropy(dc.tensor([2.0, -1.0]), dc.tensor([1.0, 0.0]))
 
 
 def test_cross_entropy_mean_gradient_is_softmax_minus_onehot_over_n() -> None:
