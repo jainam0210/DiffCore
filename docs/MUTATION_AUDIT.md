@@ -167,3 +167,52 @@ remove only `diffcore_version`, as the focused probe did.
 The raw pytest logs, mutation diffs, and machine-readable result rows are in
 `/tmp/dc-audit-artifacts` for this run. The table and totals were generated from
 `results.jsonl` in that directory.
+
+## 5M follow-up
+
+Added on 2026-12-23 on `integrate/step5`, on top of `41f95ff`. The sections above are unchanged
+and describe the original run. The four survivors were re-created from the audit's own patches, and the
+checksum mutant makes `_verify` return at once. Each one ran in a scratch copy with the audit's
+command (`pytest -x -q -m "not network"`, one BLAS thread) against the updated tests.
+
+| Mutant | Original result | Now | First failing test |
+| --- | --- | --- | --- |
+| Evaluate averages batch losses equally even when the last batch is smaller | SURVIVED | KILLED | `tests/unit/test_training.py::test_evaluate_loss_is_sample_weighted_mean` (new) |
+| Evaluate skips restoring training mode when the loss raises | SURVIVED | KILLED | `tests/unit/test_training.py::test_evaluate_restores_modes_when_the_loss_raises` (new) |
+| Scalar LogSoftmax backward passes the upstream gradient through | SURVIVED | KILLED | `tests/unit/test_ops_conventions.py::test_log_softmax_of_a_scalar_is_zero_with_zero_gradient` (new) |
+| MaxPool2d backward treats a 1x1 window as unit stride | SURVIVED | KILLED | `tests/unit/test_conv.py::test_max_pool2d_1x1_kernel_with_stride_routes_gradient_to_strided_positions` (new) |
+| MNIST skips checksum verification | UNRUN | KILLED | `tests/blind/round2/test_mnist.py::test_load_mnist_rejects_valid_idx_with_unpinned_checksum` (existing) |
+
+The checksum mutant needed no new test. It also fails three cases of `tests/unit/test_mnist.py`:
+both of `test_corrupt_cached_file_is_rejected`, and
+`test_corrupt_cached_half_of_an_idx_pair_is_rejected`.
+
+**Updated totals: 90 mutants run, 90 killed, 0 survived, 0 unrun.**
+
+| Scope | Run | Killed | Survived |
+| --- | ---: | ---: | ---: |
+| Requested mutations | 61 | 61 | 0 |
+| Additional mutations | 29 | 29 | 0 |
+| Total | 90 | 90 | 0 |
+
+Of the 85 original kills, only the two in `serialization.py` were run again, because that file and its
+blind fixture changed (next section). The other 83 are carried over from the original run.
+
+### Checkpoint metadata gap closed
+
+`dc.load` now requires `diffcore_version` (D80).
+`tests/unit/test_serialization.py::test_diffcore_version_is_required` removes only that field from
+`dc.save` output. The blind fixture now writes dtype strings such as `<f8`, so
+`[missing-library-version]` fails only because the version is missing. Both tests fail against the loader
+of `41f95ff`.
+
+That fixture bug was also what first killed "Checkpoint reader skips the metadata dtype check" in the
+original table. The mutant is still killed, now by
+`tests/blind/test_serialization.py::test_load_rejects_invalid_metadata_or_payload[dtype-mismatch]`.
+"Checkpoint reader enables pickle" is still killed as well, first by the `[object-array]` case of the same
+test.
+
+### Evidence
+
+Raw rows are in `docs/results/mutation/followup_5M.jsonl`, in the format of `results.jsonl`. Its
+`BASELINE` row is the same command on the unmutated code.
