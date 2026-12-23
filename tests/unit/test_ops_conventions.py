@@ -105,6 +105,15 @@ def test_std_of_constant_slice_has_zero_gradient() -> None:
     np.testing.assert_array_equal(grad_of(dc.std, leaf([2.0, 2.0, 2.0])), [0.0, 0.0, 0.0])
 
 
+def test_log_softmax_of_a_scalar_is_zero_with_zero_gradient() -> None:
+    # one element normalised against itself: log(1) = 0 whatever x is, so nothing flows back
+    x = leaf(2.0)
+    out = dc.log_softmax(x)
+    assert out.shape == () and out.item() == 0.0
+    out.backward(np.array(3.0))
+    np.testing.assert_array_equal(x.grad, np.array(0.0), strict=True)
+
+
 def test_where_gradient_goes_to_selected_branch_only() -> None:
     a, b = leaf([1.0, 2.0, 3.0]), leaf([10.0, 20.0, 30.0])
     cond = dc.tensor([True, False, True])

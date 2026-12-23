@@ -208,6 +208,33 @@ def test_evaluate_restores_mode_and_builds_no_graph() -> None:
     assert all(p.grad is None for p in model.parameters())
 
 
+def test_evaluate_loss_is_sample_weighted_mean() -> None:
+    """A short last batch counts by its size: batch losses 0 (two samples) and 9 (one sample)
+    average to 3, not to the 4.5 of an unweighted mean over batches."""
+    x = np.array([[0.0], [0.0], [3.0]])
+    loader = DataLoader(TensorDataset(x, np.zeros_like(x)), batch_size=2)
+    assert training.evaluate(nn.Sequential(), loader, mse)["loss"] == 3.0
+
+
+def test_evaluate_restores_modes_when_the_loss_raises() -> None:
+    """D56: an exception from the loss propagates, and train mode (nested layers too) and grad
+    mode are back to what they were."""
+    child = nn.Linear(3, 1)
+    model = nn.Sequential(child)
+    seen: list[tuple[bool, bool, bool]] = []
+
+    def failing_loss(out: dc.Tensor, target: dc.Tensor) -> dc.Tensor:
+        seen.append((model.training, child.training, dc.is_grad_enabled()))
+        raise RuntimeError("loss failed on purpose")
+
+    assert model.training and child.training and dc.is_grad_enabled()
+    with pytest.raises(RuntimeError, match="loss failed on purpose"):
+        training.evaluate(model, DataLoader(_data(4), batch_size=2), failing_loss)
+    assert seen == [(False, False, False)]  # it did run in eval mode without grad
+    assert model.training is True and child.training is True
+    assert dc.is_grad_enabled() is True
+
+
 def test_classification_accuracy_metric() -> None:
     x = np.array([[2.0, 0.0], [0.0, 2.0], [3.0, 0.0], [0.0, 1.0]], np.float32)
     y = np.array([0, 1, 0, 0])

@@ -179,6 +179,14 @@ def test_max_pool2d_tie_sends_gradient_to_one_element() -> None:
     np.testing.assert_array_equal(x.grad[0, 0], [[1.0, 0.0], [0.0, 0.0]])  # first maximum
 
 
+def test_max_pool2d_1x1_kernel_with_stride_routes_gradient_to_strided_positions() -> None:
+    x = dc.tensor(np.arange(9.0).reshape(1, 1, 3, 3), requires_grad=True)
+    out = F.max_pool2d(x, 1, 2)
+    np.testing.assert_array_equal(out.data[0, 0], [[0.0, 2.0], [6.0, 8.0]])
+    out.backward(np.array([[[[1.0, 2.0], [3.0, 4.0]]]]))
+    np.testing.assert_array_equal(x.grad[0, 0], [[1.0, 0.0, 2.0], [0.0, 0.0, 0.0], [3.0, 0.0, 4.0]])
+
+
 def test_max_pool2d_padding_is_never_chosen() -> None:
     x = dc.tensor(
         -np.ones((1, 1, 2, 2)) * np.array([1.0, 2.0, 3.0, 4.0]).reshape(2, 2), requires_grad=True
