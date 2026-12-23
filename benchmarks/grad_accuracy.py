@@ -1,4 +1,4 @@
-"""Gradient accuracy (SPEC 6.3, D30): DiffCore's analytic gradients against central finite
+"""Gradient accuracy (SPEC 6.3): DiffCore's analytic gradients against central finite
 differences and against torch, per op, in float32 and float64.
 
 For each op ``f`` with inputs ``x_1..x_k`` and a fixed random cotangent ``w`` the scalar

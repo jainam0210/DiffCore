@@ -1,4 +1,4 @@
-"""Autograd overhead (SPEC 6.2, D30): graph build time, backward time and memory as functions of
+"""Autograd overhead (SPEC 6.2): graph build time, backward time and memory as functions of
 graph depth, tensor size and branching factor.
 
 Graphs (float32, ``C = 1.0001``):

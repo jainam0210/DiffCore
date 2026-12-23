@@ -1,10 +1,16 @@
 """SPEC 4 examples and SPEC 6 benchmark scripts: the acceptance claims that can run offline
 (XOR reaches 100% under its documented seed, the spirals loss decreases), every script imports
-without running, and every example except the MNIST ones runs end to end with its plots and run
-records redirected to a temporary directory. MNIST examples run on ``--synthetic`` data here; no
-torch, no network."""
+without running, and every example runs end to end with its plots and run records redirected to a
+temporary directory. The fast examples also run as scripts inside a temporary git repository, to
+check that they leave ``git status`` clean (D60). MNIST examples run on ``--synthetic`` data here;
+no torch, no network."""
 
 import importlib
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -138,11 +144,125 @@ def test_example_runs_end_to_end(
     if name == "mnist_cnn" and "--sweep" in argv:
         assert set(result["val_accuracy"]) == {"0.001", "0.003"} and result["batch_size"] == 64
     if "--sweep" not in argv and "matplotlib" in sys.modules:  # no viz extra: no plots
-        # D60: development runs (here --synthetic) keep their plots in the run directory
-        where = records[0].parent if name.startswith("mnist") else outputs / "images"
-        assert list(where.glob("*.png"))
-        if name.startswith("mnist"):
-            assert not (outputs / "images").exists()
+        # D60: without --docs, plots go to the run directory and docs/images/ is never touched
+        assert list(records[0].parent.glob("*.png"))
+    assert not (outputs / "images").exists()
+
+
+# (script, arguments) of every example that runs offline in a few seconds
+FAST_RUNS = [
+    ("linear_regression", []),
+    ("logistic_regression", []),
+    ("xor", ["--seeds", "1"]),
+    ("multiclass", ["--epochs", "2"]),
+    ("init_demo", []),
+    ("mnist_mlp", ["--synthetic", "--epochs", "1", "--limit", "500"]),
+    ("mnist_cnn", ["--synthetic", "--epochs", "1", "--limit", "256", "--no-mlp"]),
+]
+
+
+@pytest.fixture
+def repo_copy(tmp_path: Path) -> Path:
+    """A committed temporary git repository holding ``examples/``, ``docs/`` and ``.gitignore``.
+    The committed plots are left out: they are deterministic, so an example that rewrote one with
+    the same bytes would otherwise go unnoticed by ``git status``."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    repo = tmp_path / "repo"
+    skipped = shutil.ignore_patterns("__pycache__", "*.png")
+    for folder in ("examples", "docs"):
+        shutil.copytree(ROOT / folder, repo / folder, ignore=skipped)
+    shutil.copy(ROOT / ".gitignore", repo)
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    _git(repo, *identity, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x")
+    return repo
+
+
+def _git(repo: Path, *args: str) -> str:
+    """Run git in ``repo`` only: inherited GIT_* variables could point it at another repository."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    done = subprocess.run(
+        ["git", *args], cwd=repo, env=env, capture_output=True, text=True, check=True
+    )
+    return done.stdout
+
+
+def _run_script(repo: Path, name: str, argv: list[str]) -> subprocess.CompletedProcess:
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    return subprocess.run(
+        [sys.executable, f"examples/{name}.py", *argv],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize(("name", "argv"), FAST_RUNS)
+def test_example_leaves_git_status_clean(name: str, argv: list[str], repo_copy: Path) -> None:
+    done = _run_script(repo_copy, name, argv)
+    assert done.returncode == 0, done.stderr
+    assert list((repo_copy / "runs" / name).glob("*/record.json"))
+    assert _git(repo_copy, "status", "--porcelain", "--untracked-files=all") == ""
+
+
+def test_docs_flag_copies_the_plots_into_docs_images(repo_copy: Path) -> None:
+    if importlib.util.find_spec("matplotlib") is None:
+        pytest.skip("needs the viz extra")
+    image = repo_copy / "docs" / "images" / "linear_regression_loss.png"
+    image.write_bytes(b"old plot")
+    done = _run_script(repo_copy, "linear_regression", ["--docs"])
+    assert done.returncode == 0, done.stderr
+    (original,) = (repo_copy / "runs" / "linear_regression").glob("*/linear_regression_loss.png")
+    assert image.read_bytes() == original.read_bytes()
+    # and the status check above does notice a plot written into docs/images/
+    assert "docs/images/linear_regression_loss.png" in _git(
+        repo_copy, "status", "--porcelain", "--untracked-files=all"
+    )
+
+
+@pytest.mark.parametrize("name", ["mnist_mlp", "mnist_cnn"])
+@pytest.mark.parametrize("dev", [["--synthetic"], ["--skip-test"], ["--limit", "9"], ["--sweep"]])
+def test_docs_flag_is_refused_for_development_runs(
+    name: str, dev: list[str], outputs: Path, monkeypatch, capsys
+) -> None:
+    module = _import("examples", name, monkeypatch)
+    with pytest.raises(SystemExit):
+        module.main(["--docs", *dev])
+    assert "--docs needs a full run" in capsys.readouterr().err
+    assert not (outputs / "runs").exists()
+
+
+@pytest.mark.parametrize("name", ["mnist_mlp", "mnist_cnn", "multiclass"])
+def test_default_hyperparameters_are_the_choice_of_the_tracked_sweep(name: str, monkeypatch):
+    """The module's LR, EPOCHS and BATCH equal the pick of the sweep record its source names."""
+    module = _import("examples", name, monkeypatch)
+    (path,) = (ROOT / "docs" / "results" / "sweeps").glob(f"{name}_*.json")
+    assert f"docs/results/sweeps/{path.name}" in Path(module.__file__).read_text(encoding="utf-8")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    best = record["best"]
+    assert (module.LR, module.EPOCHS) == (float(best["lr"]), best["epochs"])
+    assert module.BATCH == record["batch_size"]
+
+
+def test_multiclass_anneals_the_learning_rate_and_says_why(
+    outputs: Path, monkeypatch, capsys
+) -> None:
+    multiclass = _import("examples", "multiclass", monkeypatch)
+    created = []
+    real = multiclass.CosineAnnealingLR
+    monkeypatch.setattr(
+        multiclass,
+        "CosineAnnealingLR",
+        lambda *a, **k: created.append(real(*a, **k)) or created[-1],
+    )
+    multiclass.main(["--epochs", "2"])
+    (scheduler,) = created
+    assert scheduler.get_last_lr() == pytest.approx([0.0], abs=1e-12)  # stepped to T_max
+    out = capsys.readouterr().out
+    assert "CosineAnnealingLR(T_max=2)" in out and "Why:" in out
 
 
 def test_mnist_mlp_skip_test_never_loads_test_split(outputs: Path, monkeypatch) -> None:

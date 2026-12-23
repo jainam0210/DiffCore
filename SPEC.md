@@ -125,8 +125,9 @@ Each line becomes a row in the final status table in README with its test file.
 | `mnist_mlp.py` | MNIST | full pipeline, save, load, predict single images | test accuracy reported (target > 97%, not guaranteed); loss curve; run record |
 | `mnist_cnn.py` | MNIST | Conv2d, MaxPool2d, Flatten | test accuracy, params, time per epoch vs MLP |
 
-Hyperparameters are chosen on the validation split only. Each example writes its plot to
-`docs/images/` and its run record to `runs/` (gitignored, except the final ones quoted in docs).
+Hyperparameters are chosen on the validation split only. Each example writes its plots and its run
+record to `runs/<name>/<stamp>/` (gitignored, except the final run records quoted in docs) and copies
+the plots to `docs/images/` only with `--docs` (D60, D76; ISSUES I5).
 
 ## 5. Verification
 

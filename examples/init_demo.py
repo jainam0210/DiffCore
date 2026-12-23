@@ -18,10 +18,11 @@ schemes.
 * ``He``: ``kaiming_normal_(nonlinearity='relu')``, variance ``2 / fan_in``. The factor 2
   compensates for ReLU, so the activation scale stays roughly constant with depth.
 
-Writes ``docs/images/init_activation_std.png`` and a run record (all measured values) under
-``runs/init_demo/``. Nothing is trained, so there is no hyperparameter to choose.
+Writes ``init_activation_std.png`` and a run record (all measured values) to
+``runs/init_demo/<UTC timestamp>/``; ``--docs`` also copies the plot into ``docs/images/``.
+Nothing is trained, so there is no hyperparameter to choose.
 
-Run: ``python examples/init_demo.py [--seed 0]``
+Run: ``python examples/init_demo.py [--seed 0] [--docs]``
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import argparse
 from collections.abc import Callable
 
 import numpy as np
-from _common import pyplot, run_dir, save_figure
+from _common import add_docs_flag, pyplot, run_dir, save_figure
 
 import diffcore as dc
 from diffcore import nn, training
@@ -79,6 +80,7 @@ def measure(scheme: str, seed: int) -> dict[str, list[float]]:
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=0)
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
     results = {scheme: measure(scheme, args.seed) for scheme in SCHEMES}
 
@@ -92,9 +94,11 @@ def main(argv: list[str] | None = None) -> dict:
         row = "".join(f"{results[s]['weight_grad_std'][i]:12.3e}" for s in SCHEMES)
         print(f"{i + 1:>5} {row}")
 
+    out = run_dir("init_demo")
     plt = pyplot()
     if plt is not None:
-        fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+        fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), layout="constrained")
+        fig.get_layout_engine().set(h_pad=0.1)
         layers = np.arange(1, DEPTH + 1)
         for scheme, res in results.items():
             for ax, key in zip(axes, ["activation_std", "weight_grad_std"], strict=True):
@@ -103,15 +107,16 @@ def main(argv: list[str] | None = None) -> dict:
                     ax.plot([], [], "k:", label=f"{scheme} (exactly 0 everywhere)")
                 else:
                     ax.plot(layers, values, marker="o", label=scheme)
-        axes[0].set(title="Activation std per layer", ylabel="std of ReLU output")
-        axes[1].set(title="Weight-gradient std per layer", ylabel="std of dL/dW")
+        he = results["He"]["activation_std"]
+        if 0.5 < he[-1] / he[0] < 2:
+            fig.suptitle(f"He keeps the signal alive through {DEPTH} ReLU layers", fontsize=14)
+        axes[0].set(title="Forward: activations", ylabel="std of ReLU output")
+        axes[1].set(title="Backward: weight gradients", ylabel="std of dL/dW")
         for ax in axes:
             ax.set(xlabel="layer", yscale="log", xticks=layers)
             ax.legend()
-        fig.suptitle(f"{DEPTH}-layer ReLU MLP, width {WIDTH}, batch {BATCH}, biases 0")
-        save_figure(fig, "init_activation_std.png")
+        save_figure(fig, "init_activation_std.png", out, args.docs)
 
-    out = run_dir("init_demo")
     training.run_record(
         out / "record.json",
         model=build("He"),

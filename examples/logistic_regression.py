@@ -3,10 +3,11 @@
 
 Acceptance: more than 95% training accuracy. The learning rate and epoch count were checked on
 the validation blobs (a second draw with another seed) only. Writes
-``docs/images/logistic_regression_boundary.png`` (the learned boundary over the data and the
-predicted probability) and a run record under ``runs/logistic_regression/``.
+``logistic_regression_boundary.png`` (the learned boundary over the data and the predicted
+probability) and a run record to ``runs/logistic_regression/<UTC timestamp>/``; ``--docs`` also
+copies the plot into ``docs/images/``.
 
-Run: ``python examples/logistic_regression.py [--seed 0]``
+Run: ``python examples/logistic_regression.py [--seed 0] [--docs]``
 """
 
 from __future__ import annotations
@@ -14,7 +15,18 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
-from _common import grid_over, pyplot, run_dir, save_figure
+from _common import (
+    BINARY_COLORS,
+    add_docs_flag,
+    grid_over,
+    probability_colorbar,
+    pyplot,
+    run_dir,
+    save_figure,
+    scatter_labels,
+    shade_probability,
+    style_plane,
+)
 
 import diffcore as dc
 from diffcore import nn, optim, training
@@ -62,6 +74,7 @@ def train(data: dict[str, np.ndarray], seed: int) -> tuple[nn.Linear, training.H
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=0)
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
     data = make_data(args.seed)
     model, history = train(data, args.seed)
@@ -74,32 +87,24 @@ def main(argv: list[str] | None = None) -> dict:
     print(f"weights [{w[0]:.4f}, {w[1]:.4f}], bias {b:.4f}")
     print(f"train accuracy {train_acc:.4f} ({'PASS' if ok else 'FAIL'}: > 0.95), val {val_acc:.4f}")
 
+    out = run_dir("logistic_regression")
     plt = pyplot()
     if plt is not None:
         xx, yy, flat = grid_over(data["x"], margin=1.0)
         with dc.no_grad():
             prob = dc.sigmoid(model(dc.tensor(flat))).data.reshape(xx.shape)
-        fig, ax = plt.subplots(figsize=(5.5, 5))
-        cs = ax.contourf(xx, yy, prob, levels=np.linspace(0, 1, 11), cmap="RdBu_r", alpha=0.6)
+        fig, ax = plt.subplots(figsize=(6, 5), layout="compressed")
+        shading = shade_probability(ax, xx, yy, prob)
         ax.contour(xx, yy, prob, levels=[0.5], colors="k", linewidths=1.5)
-        labels = data["y"].ravel()
-        for cls, marker in [(0, "o"), (1, "s")]:
-            pts = data["x"][labels == cls]
-            ax.scatter(
-                pts[:, 0],
-                pts[:, 1],
-                marker=marker,
-                s=14,
-                edgecolor="k",
-                lw=0.4,
-                label=f"class {cls}",
-            )
-        fig.colorbar(cs, ax=ax, label="P(class 1)")
-        ax.set(xlabel="x1", ylabel="x2", title=f"Logistic regression (train acc {train_acc:.3f})")
-        ax.legend(loc="upper left")
-        save_figure(fig, "logistic_regression_boundary.png")
+        scatter_labels(ax, data["x"], data["y"].ravel(), BINARY_COLORS, size=16)
+        probability_colorbar(fig, shading, ax)
+        style_plane(ax, tick_step=2)
+        ax.set_title(
+            f"One straight line classifies {train_acc:.1%} of\nthe training points correctly"
+        )
+        ax.legend(loc="best")
+        save_figure(fig, "logistic_regression_boundary.png", out, args.docs)
 
-    out = run_dir("logistic_regression")
     results = {"train_accuracy": train_acc, "val_accuracy": val_acc, "pass": ok}
     training.run_record(
         out / "record.json",

@@ -542,11 +542,11 @@ wording is updated to say this.
 
 **D60. Examples (2026-12-20).** Outputs go to `runs/<name>/<UTC stamp>/`; matplotlib is optional. Only
 the MNIST examples touch test, once per run. `mnist_mlp` gets `--sweep` and `--skip-test`, and the
-chosen hyperparameters point at their sweep record.
+chosen hyperparameters point at their sweep record: `docs/results/sweeps/mnist_mlp_20261223T070637Z.json`
+(a re-run; the 2026-12-19 record was lost) and `docs/results/sweeps/mnist_cnn_20261219T200529Z.json`.
 - *Code.* Both MNIST examples share `--epochs`, `--lr`, `--limit N` (train on the first N training
-  images), `--sweep` (validation split only) and `--skip-test`. A development run (`--limit`,
-  `--skip-test` or `--synthetic`) writes its plots into its run directory instead of
-  `docs/images/`, so only full runs produce the figures the docs quote. `mnist_cnn` also gets the
+  images), `--sweep` (validation split only) and `--skip-test`. Every run writes its plots into its
+  run directory; `docs/images/` changes only with `--docs` (D76). `mnist_cnn` also gets the
   save, reload and identical-predictions check of `mnist_mlp`, and both save the logits they
   compared (`logits.npy`) so a fresh process can repeat the check.
 
@@ -659,6 +659,44 @@ clutters the graph.
 True shows every tensor's values, truncated to `max_elems`; False shows none. The three committed example
 graphs use the default. Rejected: `show_data=True` by default, which adds truncated, uninformative
 values to every large tensor.
+
+### Step 5 lane B
+
+**D76. Example plots and `--docs` (2026-12-23, refines D60; ISSUES I5, I7).** Every example writes its
+plots only into `runs/<name>/<UTC stamp>/`, so running one leaves `git status` clean. `--docs` also
+copies the plots into `docs/images/`. The MNIST examples refuse `--docs` together with `--limit`,
+`--skip-test`, `--synthetic` or `--sweep`, so only full runs produce the figures the docs quote. This
+replaces SPEC §4's original "each example writes its plot to `docs/images/`". Plot titles that state a result
+are computed from the run, so another seed cannot produce a false title. Rejected: writing to
+`docs/images/` by default, which dirties the repository on every run.
+
+**D77. Tracked sweep records (2026-12-23, refines D60).** The sweep records behind the example
+constants live in `docs/results/sweeps/<example>_<UTC stamp>.json`, because `runs/` is gitignored and
+the first MLP record was lost there. `--sweep` still writes to `runs/`; adopting a sweep means copying
+its record there and updating the constants. A test checks that each example's `LR`, `EPOCHS` and
+`BATCH` equal the pick of the record it names. `--sweep` without `--epochs` uses the epoch range of
+the original sweeps (`SWEEP_EPOCHS`: MLP 10, CNN 5). The MLP re-run gave the same pick as the lost
+record: lr 1e-3, 7 epochs, validation accuracy 0.9786.
+
+**D78. Cosine schedule in `multiclass.py` (2026-12-23; ISSUES I8).** Adam with
+`CosineAnnealingLR(T_max=epochs)`, base lr 1e-2, 60 epochs. Record:
+`docs/results/sweeps/multiclass_20261223T070720Z.json` (validation only, 5 seeds, constant and cosine
+schedules).
+- *Rule.* The lowest mean final-epoch validation loss among cosine settings with lr <= 1e-2, never the
+  best epoch of one run.
+- *Why cosine.* At lr 1e-2 and 60 epochs the validation loss climbs above its running minimum by
+  0.014 on average in the second half of a run, against 0.234 at a constant lr. The mean final losses
+  (0.035 and 0.038) do not differ meaningfully; the gain is stability.
+- *Why the lr limit.* It was added after seeing that lr 3e-2 has a lower mean loss (0.026 at 40
+  epochs). That gap is within the spread between seeds, and the spikes return there (0.098).
+- Rejected: a constant lr of 1e-3, which is smooth but ends at a higher loss (0.049 at 80 epochs).
+
+### Step 5 cleanup
+
+**D79. Schedulers exported from `diffcore.optim` (2026-12-23, refines D20).** `StepLR`, `ExponentialLR`
+and `CosineAnnealingLR` can be imported from `diffcore.optim`, next to the optimizers. They are the same
+classes as in `optim.lr_scheduler`, which keeps working, and their signatures are unchanged. The base
+class `LRScheduler` stays in `optim.lr_scheduler` only.
 
 ## Acknowledgements
 

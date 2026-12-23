@@ -11,8 +11,9 @@ do the same, see ``multiclass.py``). Each epoch it evaluates on the validation s
 3. predicts single images one at a time and prints the class probabilities.
 
 Hyperparameters come from ``--sweep``, which trains every learning rate in ``SWEEP_LRS`` for
-``--epochs`` epochs and reports validation accuracy per epoch; it never loads the test split.
-The defaults below are its choice (see ``LR`` and ``EPOCHS``, which name the sweep record).
+``--epochs`` epochs (default ``SWEEP_EPOCHS``) and reports validation accuracy per epoch; it never
+loads the test split. The defaults below are its choice (see ``LR`` and ``EPOCHS``, which name
+the sweep record).
 ``--skip-test`` trains and validates without touching the test split; the save/reload check and
 the single-image demo then use the validation split. ``--limit N`` trains on the first N
 training images only (development runs; validation always uses all 5,000 images).
@@ -21,11 +22,13 @@ training images only (development runs; validation always uses all 5,000 images)
 never substitutes fake data on its own (D59).
 
 Writes ``runs/mnist_mlp/<UTC timestamp>/`` (``record.json``, ``model.npz`` and ``logits.npy``,
-the logits the save/reload check compared, so a fresh process can repeat it) and the plots
-``mnist_mlp_loss.png`` and ``mnist_mlp_predictions.png``: into ``docs/images/`` for a full run,
-into the run directory for a development run (``--limit``, ``--skip-test`` or ``--synthetic``).
+the logits the save/reload check compared, so a fresh process can repeat it, and the plots
+``mnist_mlp_loss.png`` and ``mnist_mlp_predictions.png``). ``--docs`` also copies the plots into
+``docs/images/``; it is refused for development runs (``--limit``, ``--skip-test``,
+``--synthetic``) and for ``--sweep``, so only full runs produce the figures the docs quote.
 
-Run: ``python examples/mnist_mlp.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]``
+Run: ``python examples/mnist_mlp.py [--epochs N] [--lr LR] [--limit N] [--sweep] [--skip-test]
+[--docs]``
 """
 
 from __future__ import annotations
@@ -34,19 +37,22 @@ import argparse
 import json
 import time
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
-from _common import pyplot, run_dir, save_figure
+from _common import CLASS_COLORS, add_docs_flag, pyplot, run_dir, save_figure
 
 import diffcore as dc
 from diffcore import nn, optim, training
 from diffcore.data import DataLoader, TensorDataset, load_mnist, synthetic
 from diffcore.data.mnist import MEAN, STD
 
-# Chosen by `--sweep --epochs 10` on the validation split (seed 0, batch 128): the highest
-# validation accuracy, 0.9786, was lr 1e-3 after epoch 7 (runs/mnist_mlp_sweep/20261219T131728Z).
+# Chosen by `--sweep` (10 epochs) on the validation split (seed 0, batch 128): the highest
+# validation accuracy, 0.9786, was lr 1e-3 after epoch 7
+# (docs/results/sweeps/mnist_mlp_20261223T070637Z.json).
 LR, EPOCHS, BATCH = 1e-3, 7, 128
-SWEEP_LRS = (3e-4, 1e-3, 3e-3)
+SWEEP_LRS, SWEEP_EPOCHS = (3e-4, 1e-3, 3e-3), 10
+EPOCHS_HELP = f"default {EPOCHS}, or {SWEEP_EPOCHS} with --sweep"
 N_SHOWN = 8  # single-image predictions
 
 
@@ -121,6 +127,35 @@ def train(
     return model, history
 
 
+def refuse_docs_for_dev_runs(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Exit with a usage error when ``--docs`` is combined with a development run or a sweep."""
+    if args.docs and (args.limit is not None or args.skip_test or args.synthetic or args.sweep):
+        parser.error("--docs needs a full run: drop --limit, --skip-test, --synthetic and --sweep")
+
+
+def plot_loss_and_accuracy(plt: Any, curves: dict[str, training.History], title: str) -> Any:
+    """One figure, two panels: loss (train solid, validation dashed) and validation accuracy per
+    epoch, one colour per model in ``curves``."""
+    from matplotlib.ticker import MaxNLocator
+
+    fig, (loss_ax, acc_ax) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+    for (name, history), color in zip(curves.items(), CLASS_COLORS, strict=False):
+        epochs = np.arange(1, len(history.train_loss) + 1)
+        loss_ax.plot(epochs, history.train_loss, "o-", color=color, label=f"{name} train")
+        loss_ax.plot(epochs, history.val_loss, "s--", color=color, label=f"{name} validation")
+        acc_ax.plot(epochs, history.metrics["val_accuracy"], "s--", color=color, label=name)
+    loss_ax.set(ylabel="cross-entropy", title="Loss")
+    acc_ax.set(ylabel="accuracy", title="Validation accuracy")
+    loss_ax.legend()
+    if len(curves) > 1:
+        acc_ax.legend()
+    for ax in (loss_ax, acc_ax):
+        ax.set_xlabel("epoch")
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    fig.suptitle(title)
+    return fig
+
+
 def logits(model: nn.Module, x: np.ndarray) -> np.ndarray:
     model.eval()
     with dc.no_grad():
@@ -159,15 +194,23 @@ def sweep(
 
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--epochs", type=int, default=None, help=EPOCHS_HELP)
     parser.add_argument("--lr", type=float, default=LR)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="MNIST cache directory (default: $DIFFCORE_DATA or ~/.cache/diffcore/mnist)",
+    )
     parser.add_argument("--synthetic", action="store_true", help="fake digits, no download")
     parser.add_argument("--limit", type=int, default=None, help="first N training images only")
     parser.add_argument("--sweep", action="store_true", help="choose lr/epochs on val only")
     parser.add_argument("--skip-test", action="store_true", help="never touch the test split")
+    add_docs_flag(parser)
     args = parser.parse_args(argv)
+    refuse_docs_for_dev_runs(parser, args)
+    if args.epochs is None:
+        args.epochs = SWEEP_EPOCHS if args.sweep else EPOCHS
 
     data = limit_train(
         {s: load_split(s, args.synthetic, args.root) for s in ("train", "val")}, args.limit
@@ -225,23 +268,14 @@ def main(argv: list[str] | None = None) -> dict:
         print(f"{split} image {i}: predicted {pred} (p = {probs[pred]:.3f}), label {y_eval[i]}")
     results["single_predictions"] = shown
 
-    plot_dir = out if (args.limit is not None or args.skip_test or args.synthetic) else None
     plt = pyplot()
     if plt is not None:
-        epochs = np.arange(1, len(history.train_loss) + 1)
-        fig, ax = plt.subplots(figsize=(6.5, 4))
-        ax.plot(epochs, history.train_loss, marker="o", label="train loss")
-        ax.plot(epochs, history.val_loss, marker="o", label="val loss")
-        ax.set(xlabel="epoch", ylabel="cross-entropy", title=f"MLP on {source}")
-        acc_ax = ax.twinx()
-        acc_ax.plot(epochs, history.metrics["val_accuracy"], "g--", marker=".", label="val acc")
-        acc_ax.set_ylabel("validation accuracy")
-        lines = ax.get_legend_handles_labels()
-        extra = acc_ax.get_legend_handles_labels()
-        ax.legend(lines[0] + extra[0], lines[1] + extra[1], loc="center right")
-        save_figure(fig, "mnist_mlp_loss.png", plot_dir)
+        title = f"MLP on {source}: {results['val_accuracy']:.2%} validation accuracy"
+        title += f" after {args.epochs} epochs"
+        fig = plot_loss_and_accuracy(plt, {"MLP": history}, title)
+        save_figure(fig, "mnist_mlp_loss.png", out, args.docs)
 
-        fig, axes = plt.subplots(1, N_SHOWN, figsize=(1.6 * N_SHOWN, 2.2))
+        fig, axes = plt.subplots(1, N_SHOWN, figsize=(1.6 * N_SHOWN, 2.5))
         for ax, item in zip(axes, shown, strict=True):
             image = x_eval[item["index"]].reshape(28, 28) * STD + MEAN
             ax.imshow(image, cmap="gray_r", vmin=0, vmax=1)
@@ -252,7 +286,13 @@ def main(argv: list[str] | None = None) -> dict:
                 color="black" if ok else "red",
             )
             ax.axis("off")
-        save_figure(fig, "mnist_mlp_predictions.png", plot_dir)
+        correct = sum(item["pred"] == item["label"] for item in shown)
+        fig.suptitle(
+            f"{correct} of the first {N_SHOWN} {split} images predicted correctly (probability "
+            "in brackets)"
+        )
+        fig.subplots_adjust(top=0.78)
+        save_figure(fig, "mnist_mlp_predictions.png", out, args.docs)
 
     training.run_record(
         out / "record.json",

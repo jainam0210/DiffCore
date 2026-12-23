@@ -1,4 +1,4 @@
-"""MNIST training: DiffCore against torch on CPU (SPEC 6.5, D30).
+"""MNIST training: DiffCore against torch on CPU (SPEC 6.5).
 
 Both frameworks train the ``examples/mnist_mlp.py`` model (784-128-64-10, ReLU) with
 cross-entropy and Adam (lr 1e-3, the MLP sweep's choice), batch 128, for ``--epochs`` epochs:
@@ -197,7 +197,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--epochs", type=int, default=None, help="default 5; 1 with --quick")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--train-subset", type=int, default=None, help="default all; --quick 5000")
-    parser.add_argument("--root", default=None, help="MNIST cache directory (default: D23)")
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="MNIST cache directory (default: $DIFFCORE_DATA or ~/.cache/diffcore/mnist)",
+    )
     parser.add_argument("--synthetic", action="store_true", help="fake digits (offline check)")
 
 

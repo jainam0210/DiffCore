@@ -1,4 +1,4 @@
-"""Op microbenchmarks (SPEC 6.1, D30).
+"""Op microbenchmarks (SPEC 6.1).
 
 Ops: add, mul, broadcast add (matrix + row vector), matmul (64, 256 and 1024 square; batched),
 sum, mean, relu and softmax, at a small and a large size, in float32.

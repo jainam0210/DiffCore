@@ -56,8 +56,8 @@ kaiming_uniform_ kaiming_normal_`.
 
 ## `diffcore.optim` (Built)
 
-`Optimizer(params, defaults)`, `SGD`, `Adam`, `AdamW`; `optim.lr_scheduler`: `LRScheduler`, `StepLR`,
-`ExponentialLR`, `CosineAnnealingLR`.
+`Optimizer(params, defaults)`, `SGD`, `Adam`, `AdamW`, `StepLR`, `ExponentialLR`, `CosineAnnealingLR`;
+`optim.lr_scheduler`: `LRScheduler` and the same three schedulers (D79).
 
 ## `diffcore.data`
 

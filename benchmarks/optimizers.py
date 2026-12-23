@@ -1,4 +1,4 @@
-"""Optimizer convergence (SPEC 6.4, D30): SGD, SGD with momentum, Adam and AdamW on three
+"""Optimizer convergence (SPEC 6.4): SGD, SGD with momentum, Adam and AdamW on three
 problems, each optimizer starting from the identical initial parameters.
 
 Problems (float64, full batch, deterministic):

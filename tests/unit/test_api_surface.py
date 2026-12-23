@@ -350,6 +350,12 @@ EXPECTED: dict[str, str] = {
     "diffcore.optim.AdamW": "(params, lr=0.001, betas=(0.9, 0.999), eps=1e-08, weight_decay=0.01)",
     "diffcore.optim.AdamW.__init__": "(self, params, lr=0.001, betas=(0.9, 0.999), eps=1e-08, weight_decay=0.01)",
     "diffcore.optim.AdamW.step": "(self)",
+    "diffcore.optim.StepLR": "(optimizer, step_size, gamma=0.1, last_epoch=-1)",
+    "diffcore.optim.StepLR.__init__": "(self, optimizer, step_size, gamma=0.1, last_epoch=-1)",
+    "diffcore.optim.ExponentialLR": "(optimizer, gamma, last_epoch=-1)",
+    "diffcore.optim.ExponentialLR.__init__": "(self, optimizer, gamma, last_epoch=-1)",
+    "diffcore.optim.CosineAnnealingLR": "(optimizer, T_max, eta_min=0.0, last_epoch=-1)",
+    "diffcore.optim.CosineAnnealingLR.__init__": "(self, optimizer, T_max, eta_min=0.0, last_epoch=-1)",
     "diffcore.optim.lr_scheduler.LRScheduler": "(optimizer, last_epoch=-1)",
     "diffcore.optim.lr_scheduler.LRScheduler.__init__": "(self, optimizer, last_epoch=-1)",
     "diffcore.optim.lr_scheduler.LRScheduler.step": "(self)",
@@ -474,6 +480,13 @@ def test_tensor_protocol_methods_exist() -> None:
     ).split():
         assert method in dc.Tensor.__dict__, method
     assert dc.Tensor.__array_priority__ == 1000
+
+
+def test_schedulers_are_the_same_classes_in_both_places() -> None:
+    from diffcore import optim
+
+    for name in ("StepLR", "ExponentialLR", "CosineAnnealingLR"):
+        assert getattr(optim, name) is getattr(optim.lr_scheduler, name)
 
 
 def test_version_and_dtype_aliases() -> None:
