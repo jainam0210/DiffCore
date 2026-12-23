@@ -707,6 +707,53 @@ written the field, so its files are unaffected and `FORMAT_VERSION` stays 1. Rej
 optional, which lets a file that `dc.save` cannot have written pass validation; comparing it with the
 running version, which would refuse good checkpoints after every release.
 
+### Step 8, lane A (engine and ops fixes from REVIEW.md, rulings by Jainam 2026-12-23)
+
+**D81. Version counters (2026-12-23, refines D8, D9, D13; REVIEW R3).** Every tensor has a version, as in
+PyTorch. It counts framework writes to the tensor's storage.
+- *What bumps it.* Any assignment to `Tensor.data`, now a property, which includes `p.data -= ...` in the
+  optimizers. Framework code that writes through the array (`t.data[...] = x`) calls `Tensor._bump_version()`.
+- *Sharing.* `detach()` and every op result that is a view of an input share the input's counter. This is
+  what catches a step on `Linear`, which saves `weight.T`. Assigning a new array gives the tensor a counter of
+  its own, so rebinding an alias does not affect the original.
+- *Check.* A node records the version of each input, and of its result, whose memory it saved. `backward`
+  raises `RuntimeError` naming the op, the tensor and both versions if one has moved.
+- *Stricter than torch.* A changed tensor is rejected if the op saved it, even when the gradient asked for would
+  not read it (`p * 3.0`). torch saves less and allows that. The cost is a spurious error in rare retained
+  graphs, never a wrong gradient.
+- *Not seen.* User writes into an ndarray: `t.data[0] = 1`, or the source array of `from_numpy`.
+- Rejected: copying every saved input (memory); saving only what each requested gradient reads, as torch does
+  (touches five ops for a rare case).
+
+**D82. Snapshots and owned gradients (2026-12-23, refines D9.5, D37; REVIEW R2, R3).** Index arrays, masks and
+index lists are copied when a graph is recorded, and so is every raw ndarray operand, since an ndarray has no
+version. Tensors are never copied. `Tensor.grad` is always an owned, writable ndarray, also for shape `()`,
+and later backwards add to it in place with `np.add(..., out=)`. An explicit `gradient` argument is copied.
+Both copies are needed because of the in-place accumulation: `q * p.grad` and `y.backward(p.grad)` would
+otherwise read `p.grad` while backward changes it. Rejected: snapshots of index arrays and masks only.
+
+**D83. A rejected backward changes nothing (2026-12-23, refines D9.7; REVIEW R7).** Freed nodes and changed
+tensors are looked for during the topological traversal, before any gradient is written or node freed. A
+graph that contains a freed node is therefore rejected even if no gradient would reach that node.
+
+**D84. Grad guards and threads (2026-12-23, refines D11; REVIEW R8).** A guard object keeps the modes it must
+restore per thread, so one object can be nested, reused and shared between threads. This also fixes entering
+one `set_grad_enabled(...)` object twice, which raised `IndexError`.
+
+**D85. `logsumexp` gradient at large offsets (2026-12-23, refines D14, D48; REVIEW R11).** The gradient is
+`g * exp((x - m) - log(sum(exp(x - m))))`, so over a finite slice it sums to `g` at any offset. torch 2.16
+computes `g * exp(x - out)` and gives `[1, 1]` for float32 `[1e8, 1e8]`. This is a deliberate difference from
+the reference: two float32 reference tests compare that gradient with torch run in float64. Slices whose
+maximum is not finite use the old formula and still match torch. Rejected: matching torch.
+
+**D86. dtype and range checks (2026-12-23, refines D5, D39; REVIEW R13, R18).**
+- `Function.apply` applies D39 to NumPy scalar operands and to every result, as it already did to ndarray
+  operands. So `x + np.complex64(1j)`, `x + 1j` and bool `**` bool (int8 in NumPy) raise `TypeError`, and
+  `exp` of a bool tensor (float16 in NumPy) gives float32 with the warning. Python scalars stay weak (D37).
+- Building a tensor raises `OverflowError` when an integer does not fit the integer dtype, where it used to
+  wrap: `dc.tensor(2**64 - 1)` was -1. This covers Python ints and explicit conversions such as
+  `dc.tensor(uint64_array, dtype=dc.int64)`.
+
 ## Acknowledgements
 
 See D31.

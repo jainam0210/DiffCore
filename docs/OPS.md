@@ -11,6 +11,14 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 
 ## Conventions
 
+**Operands and saved arrays (all ops).** `Function.apply` raises `TypeError` for typed scalars, arrays and
+results outside float32, float64, int32, int64 and bool, except that float16 becomes float32 with a warning
+(D39, D86). When a graph is recorded, raw ndarray operands (including `where` masks) are copied, and the node
+keeps the version of every tensor whose memory it saved. If one was written to since (an optimizer step, or
+any assignment to `.data`), `backward` raises `RuntimeError` naming the op and the tensor, before any gradient
+changes (D81-D83). Writes made directly into an ndarray, such as `t.data[0] = 1` or a change to the source
+of `from_numpy`, cannot be seen. Tests: U `test_versioning.py`, `test_dtypes.py`.
+
 ### Shape and indexing (`src/diffcore/ops/shape.py`, `src/diffcore/ops/index.py`)
 
 | Op | Forward | Backward | Edge cases and conventions | Tests |
@@ -20,10 +28,10 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 | `squeeze(x, axis)` | `Reshape` node | reshape back | **torch semantics**: a listed axis whose size is not 1 is left alone (NumPy would raise) | G, R as above |
 | `unsqueeze(x, axis)` | `Reshape` node | reshape back | `axis` in `[-ndim-1, ndim]` | G, R as above |
 | `broadcast_to` / `expand` | `np.broadcast_to` | `unbroadcast` (D10) | the result's data is a **read-only view** (torch's `expand` is a view too). `-1` entries are not accepted. Incompatible shapes raise | G (7 broadcasting cases), R, U |
-| `cat` / `concatenate` | `np.concatenate` | `np.split` at the input offsets | an empty list or 0-d inputs raise `ValueError`. The same tensor may appear twice | G, R, U |
+| `cat` / `concatenate` | `np.concatenate` | `np.split` at the input offsets | an empty list or 0-d inputs raise `ValueError`. The same tensor may appear twice. The offsets go through `save_for_backward`, so they are freed after backward | G, R, U |
 | `stack` | `np.stack` | `moveaxis` and unpack | the shapes must be equal (`ValueError`) | G, R, U |
 | `split(x, size or sections, axis)` | one getitem slice node per chunk | zeros + slice assignment | int size: the last chunk may be smaller. A list must sum to the axis length (`ValueError`) | G, R, U |
-| `x[index]` | NumPy indexing. Int or bool Tensors in the index are unwrapped | basic index: zeros plus assignment. Advanced index (int arrays, lists, bool masks): `np.add.at`, so **repeated indices accumulate** | basic indexing returns a view of `x.data`. A float index raises `IndexError`. The index array is saved with `save_for_backward`, so it is freed after backward | G `test_ops_index.py` (20 index kinds), R `test_ops_index_reference.py`, U |
+| `x[index]` | NumPy indexing. Int or bool Tensors in the index are unwrapped | basic index: zeros plus assignment. Advanced index (int arrays, lists, bool masks): `np.add.at`, so **repeated indices accumulate** | basic indexing returns a view of `x.data`, except when integers select a single element: on a vector `x[:1]` is a view but `x[0]` is a 0-d copy. A float index raises `IndexError`. Index arrays, masks and lists are **copied** when a graph is recorded, so changing them afterwards does not redirect the gradient (D82). The copy is saved with `save_for_backward`, so it is freed after backward | G `test_ops_index.py` (20 index kinds), R `test_ops_index_reference.py`, U |
 
 ### Reductions (`src/diffcore/ops/reduce.py`)
 
@@ -32,13 +40,15 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 | `max`, `min` (torch `amax`/`amin`) | `np.max` / `np.min` | `mask * (g / count)`, with `mask = (x == out)` | **ties split the gradient evenly** (D12). A nan in a slice makes the value nan and the gradient nan for the whole slice (torch: `0 * (g / 0)`) | G `test_ops_reduce.py` (all axes, keepdims, Hypothesis), R `test_ops_reduce_reference.py` (ties, nan), U |
 | `var(x, axis, correction=1)` | **two-pass** (D14): `sum((x - mean)^2) / (N - correction)` | `2 (x - mean) g / (N - correction)` | `N - correction <= 0` gives inf or nan (torch, NumPy) | G, R (incl. `test_var_with_too_few_elements`), U `test_stability.py::test_var_two_pass` |
 | `std` | fused `sqrt(var)` | `(x - mean) g / ((N - c) std)` | **gradient 0 where std = 0** (constant slice, torch's mask) | G, R `test_std_of_constant_slice_has_zero_gradient`, U |
-| `logsumexp` | `m + log(sum(exp(x - m)))`, where `m` is the slice max, replaced by 0 when not finite | `g * exp(x - out)` | an all -inf slice gives **-inf** (D14), and so does an empty slice. Its gradient is nan, as in torch. A +inf entry gives +inf | G, R `test_logsumexp_infinite_slices`, U |
+| `logsumexp` | `m + log(sum(exp(x - m)))`, where `m` is the slice max, replaced by 0 when not finite | `g * exp((x - m) - log(sum(exp(x - m))))` | an all -inf slice gives **-inf** (D14), and so does an empty slice. Its gradient is nan, as in torch. A +inf entry gives +inf. **Differs from torch at large offsets** (D85): the gradient always sums to `g` over a finite slice, while torch computes `g * exp(x - out)`, where `out` has rounded the normalisation away (float32 `[1e8, 1e8]`: `[0.5, 0.5]` here, `[1, 1]` in torch 2.16) | G, R `test_logsumexp_infinite_slices`, `test_logsumexp_large_logits`, U `test_logsumexp_gradient_sums_to_the_upstream_gradient` |
 | `argmax`, `argmin` (D34) | `np.argmax` / `np.argmin` | none (no graph) | int64 output. The first occurrence wins. A nan counts as the extremum (torch). `axis=None, keepdims=True` gives shape `(1,)*ndim` | R `test_argmax_argmin`, U |
 
 ### Elementwise (`src/diffcore/ops/elementwise.py`)
 
 | Op | Forward | Backward | Edge cases and conventions | Tests |
 |---|---|---|---|---|
+| `a / b` | `np.true_divide` | `g / b` to `a`, `-g ((a / b) / b)` to `b`, both through `unbroadcast` (D10) | the denominator is never squared, so the gradient stays finite whenever it is representable (torch's order of operations) | G `test_ops.py`, R `test_ops_reference.py`, `test_division_gradient_at_extreme_denominators_matches_torch`, U `test_stability.py` |
+| `a ** b` | `np.power` | `g b a^(b-1)` to `a`, 0 where `b == 0`; `g out log(a)` to `b`, 0 where `a == 0` and `b >= 0` (D40) | only a **Python** scalar operand is weakly typed. A 0-d Tensor or a NumPy scalar promotes the gradient's intermediates as it does the output | G `test_ops.py`, R `test_ops_reference.py`, `test_power_with_a_float64_exponent_tensor_matches_torch`, U `test_stability.py` |
 | `sqrt` | `np.sqrt` | `g / (2 sqrt(x))` | sqrt(0) has an **infinite gradient** and sqrt(x < 0) is nan: reported, not clipped (D12) | G `test_ops_elementwise.py`, R `test_ops_elementwise_reference.py`, U |
 | `abs` | `np.abs` | `g * sgn(x)` | **abs'(0) = 0** (D12). The gradient is also 0 at nan (torch's `sgn(nan) = 0`) | G, R `test_abs_including_zero`, U |
 | `clip` / `clamp` | scalar bounds: `np.clip`. Two tensor bounds: fused `ClipTensor`, `minimum(maximum(x, min), max)`. One tensor bound: `maximum` / `minimum` | scalar bounds: `g` where `min < x < max` (**open interval**), else 0. Tensor bounds: `x`, `min` and `max` each get a share; see the edge-case column | torch 2.16 (D57). **Scalar bounds: gradient 0 at `x == min` and `x == max`**; nan gets gradient 0. **Tensor bounds: a tie with a bound splits 0.5/0.5** (all to `x` when `min == max`); `min > max` sends everything to `max`; nan in `x` gives `x` the full gradient and the bounds none. Bounds broadcast (D10). `min > max` gives `max` everywhere. Both bounds None raises `ValueError`; a scalar bound mixed with a tensor bound raises `TypeError` (torch) | G `test_clip_and_clamp`, `test_clip_tensor_bounds`; R `test_clip_at_exact_scalar_bounds_matches_torch`, `test_clip_tensor_bounds_full_grid_matches_torch` (grid {0, 0.5, 1, nan}^3), `test_clip_tensor_bounds_broadcasting`; U |
@@ -50,6 +60,7 @@ Test folders: **G** = `tests/gradcheck/` (finite differences, float64), **R** = 
 
 | Op | Forward | Backward | Edge cases and conventions | Tests |
 |---|---|---|---|---|
+| `relu` | `np.maximum(x, 0)` (nan propagates) | `g` where `out > 0`, 0 where `out <= 0` | **relu'(0) = 0** (D12). At nan the full `g` passes (torch, D40) | G `test_ops.py`, R `test_ops_reference.py`, U `test_stability.py` |
 | `leaky_relu(x, slope)` | `where(x > 0, x, slope x)` | `where(x > 0, g, slope g)` | **gradient at 0 = slope** (D12). nan gives `slope g` | G `test_ops_activation.py`, R `test_ops_activation_reference.py`, U |
 | `sigmoid` | **piecewise** (D14) through `z = exp(-\|x\|) <= 1`: `1/(1+z)` for x >= 0, `z/(1+z)` for x < 0 | `g (1 - s) s` (torch) | never overflows. +-1e4 gives exactly 1 and 0 with gradient 0 | G, R (extremes to +-1e4), U |
 | `tanh` | `np.tanh` | `g (1 - t^2)` | saturates to +-1 | G, R, U |
@@ -110,7 +121,8 @@ materialised:
   alive) and the weight.
 - `conv2d` backward: the weight gradient materialises the same matrix again, and the input gradient
   builds `tensordot(weight, g)` with shape `(N, C, kh, kw, Ho, Wo)`, the same number of elements,
-  before col2im folds it into an input-sized buffer.
+  before col2im folds it into an input-sized buffer. The two are never alive together: the second is
+  released before the first is built (`test_conv.py::test_backward_holds_one_expanded_matrix_at_a_time`).
 - `max_pool2d` forward copies the windows once to take the argmax; the node keeps only the integer
   argmax array, one entry per output element. `avg_pool2d` reduces the strided view directly and
   saves no arrays.
@@ -159,7 +171,7 @@ RuntimeWarnings that DiffCore emitted for the case.
 | `softmax_big_logits` | softmax | float32 | logits +-1e4: [10000, 0, -10000] | [1, 0, 0] | [0, -0, -0] | [nan, 0, 0] | none | `test_softmax_family_big_logits` |
 | `softmax_big_logits_f64` | softmax | float64 | logits +-1e4 (float64): [10000, 0, -10000] | [1, 0, 0] | [0, -0, -0] | [nan, 0, 0] | none | `test_softmax_family_big_logits` |
 | `log_softmax_big_logits` | log_softmax | float32 | logits +-1e4: [10000, 0, -10000] | [0, -10000, -20000] | [0, 0, 0] | [nan, -inf, -inf] | none | `test_softmax_family_big_logits` |
-| `logsumexp_big` | logsumexp | float32 | two logits of 1e4: [10000, 10000] | [10000.69336] | [0.4998939037, 0.4998939037] | [inf] | none | `test_logsumexp_big_and_neg_inf` |
+| `logsumexp_big` | logsumexp | float32 | two logits of 1e4: [10000, 10000] | [10000.69336] | [0.5, 0.5] | [inf] | none | `test_logsumexp_big_and_neg_inf` |
 | `logsumexp_all_neg_inf` | logsumexp | float64 | row of all -inf: [-inf, -inf, -inf] | [-inf] | [nan, nan, nan] | [-inf] | none | `test_logsumexp_big_and_neg_inf` |
 | `softmax_all_neg_inf` | softmax | float64 | row of all -inf: [-inf, -inf, -inf] | [nan, nan, nan] | [nan, nan, nan] | [nan, nan, nan] | none | `test_softmax_family_non_finite_rows` |
 | `log_softmax_partial_neg_inf` | log_softmax | float64 | row with some -inf (masked logits): [-inf, 0, 1] | [-inf, -1.313261688, -0.3132616875] | [1, -0.2689414214, -0.7310585786] | [-inf, -1.313261688, -0.3132616875] | none | `test_softmax_family_non_finite_rows` |
@@ -191,5 +203,8 @@ What the table shows:
   gives `0 * inf = nan` for the other elements. An all -inf row gives -inf from logsumexp but nan
   from softmax, and nan gradients from both. nan propagates through relu, max and softmax, values
   and gradients alike. All of these match torch.
+- **One deliberate difference from torch.** The float32 `logsumexp_big` gradient is 0.5 per entry, which is
+  exact. torch's `exp(x - out)` is off by 2e-4 there, so the reference test compares that gradient with
+  torch run in float64 (D85).
 - **No global epsilon, no silent clipping** beyond the two torch-defined ones above (the BCE -100
   clamp and its gradient floor).

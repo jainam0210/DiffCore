@@ -113,6 +113,11 @@ The price is memory. Reverse mode uses the intermediates in the opposite order t
 they must be kept until the backward pass. That is why a graph holds saved arrays, why inference should run under
 `no_grad`, and why DiffCore frees each node's arrays as soon as `backward` has used them (D9).
 
+The formula is also only right for the values of the forward pass. If a saved tensor is overwritten in between, for
+example by an optimizer step, $J^T g$ would mix old and new values without any sign of it. So each tensor counts the
+writes to its storage, a node records the count of what it saves, and `backward` refuses a graph whose counts have
+moved (D81).
+
 **Worked example.** $f(x_1, x_2, x_3) = x_1 x_2 + x_2 x_3$ at $(2, 3, 4)$. By hand the value is 18 and the gradient is
 $(x_2,\ x_1 + x_3,\ x_2) = (3, 6, 3)$. The block implements forward mode with dual numbers: each value carries its
 derivative along the chosen direction. It needs three passes where reverse mode needs one.
@@ -701,7 +706,15 @@ $$
 \frac{\partial \mathrm{lse}}{\partial x_j} = \frac{e^{x_j}}{\sum_k e^{x_k}} = s_j = e^{x_j - \mathrm{lse}(x)}
 $$
 
-The last form is the one `LogSumExp.backward` uses.
+The last form is exact on paper but not in floating point. When $m$ is large, adding it rounds $\ln \sum_k e^{x_k - m}$ away:
+in float32, $\mathrm{lse}(10^8, 10^8)$ is stored as $10^8$, and $e^{x_j - \mathrm{lse}(x)}$ gives $(1, 1)$ instead of
+$(\tfrac{1}{2}, \tfrac{1}{2})$. `LogSumExp.backward` therefore normalises before $m$ comes back in:
+
+$$
+s_j = \exp\left( (x_j - m) - \ln \sum_k e^{x_k - m} \right)
+$$
+
+These always sum to 1, up to rounding, whatever the offset. torch uses the last form above, so the two differ there (D85).
 
 **Log-softmax** is $\ell_i = \ln s_i = x_i - \mathrm{lse}(x)$. Its Jacobian is $\partial \ell_i / \partial x_j = \delta_{ij} - s_j$, so
 
@@ -737,6 +750,11 @@ far = dc.tensor([0.0, -1000.0], dtype=dc.float64)
 with np.errstate(divide="ignore"):
     print("log(softmax)", dc.softmax(far).log().data.tolist())
 print("log_softmax ", dc.log_softmax(far).data.tolist())
+
+offset = dc.tensor([1e8, 1e8], requires_grad=True)  # float32
+top = dc.logsumexp(offset)
+top.backward()
+print("textbook gradient", np.exp(offset.data - top.data).tolist(), "DiffCore", offset.grad.tolist())
 ```
 
 ```text
@@ -745,6 +763,7 @@ logsumexp 2.079442 = ln 8 = 2.079442
 its grad  [0.125, 0.25, 0.625]
 log(softmax) [0.0, -inf]
 log_softmax  [0.0, -1000.0]
+textbook gradient [1.0, 1.0] DiffCore [0.5, 0.5]
 ```
 
 **In the code:** [`src/diffcore/ops/reduce.py`](../src/diffcore/ops/reduce.py): `LogSumExp`
@@ -1509,7 +1528,7 @@ $g$ is the upstream gradient, and $\mathrm{unb}$ is `unbroadcast` to the operand
 | $a + b$ | $\mathrm{unb}(g)$ and $\mathrm{unb}(g)$ |
 | $a - b$ | $\mathrm{unb}(g)$ and $\mathrm{unb}(-g)$ |
 | $a \odot b$ | $\mathrm{unb}(g \odot b)$ and $\mathrm{unb}(g \odot a)$ |
-| $a / b$ | $\mathrm{unb}(g / b)$ and $\mathrm{unb}(-g a / b^2)$ |
+| $a / b$ | $\mathrm{unb}(g / b)$ and $\mathrm{unb}(-g ((a / b) / b))$, which avoids overflow in $b^2$ |
 | $a^b$ | $\mathrm{unb}(g b a^{b-1})$ and $\mathrm{unb}(g a^b \ln a)$ |
 | $e^x$, $\ln x$, $\sqrt{x}$ | $g e^x$, $g / x$, $g / (2 \sqrt{x})$ |
 | $AB$ | $g B^T$ and $A^T g$, transposing the last two axes |
