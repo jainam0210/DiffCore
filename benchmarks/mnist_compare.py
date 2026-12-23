@@ -1,7 +1,12 @@
 """MNIST training: DiffCore against torch on CPU (SPEC 6.5).
 
-Both frameworks train the ``examples/mnist_mlp.py`` model (784-128-64-10, ReLU) with
-cross-entropy and Adam (lr 1e-3, the MLP sweep's choice), batch 128, for ``--epochs`` epochs:
+Both frameworks train the model chosen by ``--model`` with cross-entropy and Adam for ``--epochs``
+epochs, at the learning rate and batch size its example's sweep chose:
+
+* ``mlp`` (default): the ``examples/mnist_mlp.py`` model (784-128-64-10, ReLU), lr 1e-3, batch 128;
+* ``cnn``: the ``examples/mnist_cnn.py`` model (two convolutions, 784-64-10), lr 3e-3, batch 64.
+
+Both models write the same file name, so give each its own ``--out``. What is held equal:
 
 * **same initial weights**: DiffCore initialises the model under ``dc.manual_seed(seed)``; the
   torch model loads a copy of that state dict. Each worker hashes and counts the parameters of
@@ -31,7 +36,8 @@ a process, so no memory probe runs while the clock does:
 Requires torch (the ``ref`` extra) and psutil (the ``bench`` extra). Use
 ``scripts/run_mnist_comparison.sh`` for the full run.
 
-Run: ``python benchmarks/mnist_compare.py [--quick] [--runs 3] [--epochs 5]``
+Run: ``python benchmarks/mnist_compare.py [--quick] [--model mlp|cnn] [--runs 3]
+[--epochs 5]``
 """
 
 from __future__ import annotations
@@ -67,14 +73,29 @@ from diffcore import nn, optim
 from diffcore.data import DataLoader, TensorDataset, load_mnist, synthetic
 from diffcore.data.mnist import MEAN, STD
 
-LR, BATCH = 1e-3, 128
+MODELS = ("mlp", "cnn")
+LR = {"mlp": 1e-3, "cnn": 3e-3}  # LR and BATCH of examples/mnist_mlp.py and mnist_cnn.py
+BATCH = {"mlp": 128, "cnn": 64}
 TRACED_STEPS = 20
 MODES = ("timing", "memory")
 FRAMEWORKS = ("diffcore", "torch")
 
 
-def build() -> nn.Sequential:
-    """The examples/mnist_mlp.py model."""
+def build(model: str = "mlp") -> nn.Sequential:
+    """The examples/mnist_mlp.py or examples/mnist_cnn.py model."""
+    if model == "cnn":
+        return nn.Sequential(
+            nn.Conv2d(1, 8, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Conv2d(8, 16, 3, padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Flatten(),
+            nn.Linear(16 * 7 * 7, 64),
+            nn.ReLU(),
+            nn.Linear(64, 10),
+        )
     return nn.Sequential(
         nn.Linear(784, 128), nn.ReLU(), nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, 10)
     )
@@ -89,16 +110,18 @@ def load_data(args: argparse.Namespace) -> dict[str, tuple[np.ndarray, np.ndarra
         data = {k: ((x - np.float32(MEAN)) / np.float32(STD), y) for k, (x, y) in data.items()}
     else:
         data = {s: load_mnist(s, root=args.root) for s in ("train", "test")}
+    if args.model == "cnn":
+        data = {k: (x.reshape(-1, 1, 28, 28), y) for k, (x, y) in data.items()}
     if args.train_subset is not None:
         x, y = data["train"]
         data["train"] = (x[: args.train_subset], y[: args.train_subset])
     return data
 
 
-def batch_order(n: int, epochs: int, seed: int) -> list[list[np.ndarray]]:
+def batch_order(n: int, epochs: int, seed: int, batch: int) -> list[list[np.ndarray]]:
     """Index batches of every epoch, from the same seeded DataLoader DiffCore training uses."""
-    loader = DataLoader(TensorDataset(np.arange(n)), batch_size=BATCH, shuffle=True, seed=seed)
-    return [[batch[0].data for batch in loader] for _ in range(epochs)]
+    loader = DataLoader(TensorDataset(np.arange(n)), batch_size=batch, shuffle=True, seed=seed)
+    return [[item[0].data for item in loader] for _ in range(epochs)]
 
 
 # --------------------------------------------------------------------------- one run (worker)
@@ -141,13 +164,13 @@ def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[
     """One run. ``args.mode == 'memory'`` needs ``monitor``, the pipe to :func:`monitor_rss`."""
     data = load_data(args)
     x_train, y_train = data["train"]
-    order = batch_order(len(x_train), args.epochs, args.seed)
+    order = batch_order(len(x_train), args.epochs, args.seed, BATCH[args.model])
     dc.manual_seed(args.seed)
-    dc_model = build()
+    dc_model = build(args.model)
     if args.framework == "diffcore":
-        trainee = _diffcore_fns(dc_model)
+        trainee = _diffcore_fns(dc_model, LR[args.model])
     else:
-        trainee = _torch_fns(dc_model.state_dict(), args.threads)
+        trainee = _torch_fns(dc_model.state_dict(), args.threads, args.model)
     row = {
         "framework": args.framework,
         "mode": args.mode,
@@ -191,8 +214,8 @@ def worker(args: argparse.Namespace, monitor: Connection | None = None) -> dict[
     }
 
 
-def _diffcore_fns(model: nn.Module) -> Trainee:
-    optimizer = optim.Adam(model.parameters(), lr=LR)
+def _diffcore_fns(model: nn.Module, lr: float) -> Trainee:
+    optimizer = optim.Adam(model.parameters(), lr=lr)
     criterion = nn.CrossEntropyLoss()
 
     def step(x: np.ndarray, y: np.ndarray) -> float:
@@ -214,21 +237,39 @@ def _diffcore_fns(model: nn.Module) -> Trainee:
     return Trainee(model, named_parameters, model.num_parameters, step, evaluate)
 
 
-def _torch_fns(initial: dict[str, np.ndarray], threads: str) -> Trainee:
-    torch = optional_torch()
-    if torch is None:
-        raise SystemExit("mnist_compare needs torch: pip install -e '.[ref]'")
-    if threads == "1":
-        torch.set_num_threads(1)
-    model = torch.nn.Sequential(
+def _torch_model(torch: Any, model: str) -> Any:
+    """:func:`build` in torch, with the same parameter names."""
+    if model == "cnn":
+        return torch.nn.Sequential(
+            torch.nn.Conv2d(1, 8, 3, padding=1),
+            torch.nn.ReLU(),
+            torch.nn.MaxPool2d(2),
+            torch.nn.Conv2d(8, 16, 3, padding=1),
+            torch.nn.ReLU(),
+            torch.nn.MaxPool2d(2),
+            torch.nn.Flatten(),
+            torch.nn.Linear(16 * 7 * 7, 64),
+            torch.nn.ReLU(),
+            torch.nn.Linear(64, 10),
+        )
+    return torch.nn.Sequential(
         torch.nn.Linear(784, 128),
         torch.nn.ReLU(),
         torch.nn.Linear(128, 64),
         torch.nn.ReLU(),
         torch.nn.Linear(64, 10),
     )
+
+
+def _torch_fns(initial: dict[str, np.ndarray], threads: str, model_name: str) -> Trainee:
+    torch = optional_torch()
+    if torch is None:
+        raise SystemExit("mnist_compare needs torch: pip install -e '.[ref]'")
+    if threads == "1":
+        torch.set_num_threads(1)
+    model = _torch_model(torch, model_name)
     model.load_state_dict({k: torch.from_numpy(v.copy()) for k, v in initial.items()})
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR)
+    optimizer = torch.optim.Adam(model.parameters(), lr=LR[model_name])
     criterion = torch.nn.CrossEntropyLoss()
 
     def step(x: np.ndarray, y: np.ndarray) -> float:
@@ -255,6 +296,7 @@ def _torch_fns(initial: dict[str, np.ndarray], threads: str) -> Trainee:
 
 # --------------------------------------------------------------------------- driver
 def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--model", choices=MODELS, default="mlp", help="which example's model")
     parser.add_argument("--runs", type=int, default=None, help="N (default 3; 1 with --quick)")
     parser.add_argument("--epochs", type=int, default=None, help="default 5; 1 with --quick")
     parser.add_argument("--seed", type=int, default=0)
@@ -315,6 +357,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     subset = args.train_subset or (5000 if args.quick else None)
     load_data(args)  # download (if needed) before any timed worker starts
     passthrough = ["--epochs", str(epochs), "--seed", str(args.seed), "--threads", args.threads]
+    passthrough += ["--model", args.model]
     if subset is not None:
         passthrough += ["--train-subset", str(subset)]
     if args.root is not None:
@@ -349,11 +392,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         ):
             summary[framework][key] = summarize([r[key] for r in memory])
     return {
+        "model": args.model,
         "runs": runs,
         "epochs": epochs,
         "train_subset": subset,
-        "lr": LR,
-        "batch_size": BATCH,
+        "lr": LR[args.model],
+        "batch_size": BATCH[args.model],
         "data": "synthetic" if args.synthetic else "MNIST",
         "identical_batch_order_and_init": True,  # check_identical raised otherwise
         "summary": summary,
@@ -377,6 +421,7 @@ def _describe(row: dict[str, Any]) -> str:
 def _worker_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", choices=FRAMEWORKS, dest="framework")
+    parser.add_argument("--model", choices=MODELS, required=True)
     parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--monitor-fd", type=int, default=None)
     parser.add_argument("--run-index", type=int, required=True)

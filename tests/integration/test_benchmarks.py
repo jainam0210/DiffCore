@@ -282,7 +282,8 @@ def test_lifetime_peak_is_not_inherited_from_the_parent(bench: ModuleType) -> No
 # --------------------------------------------------------------------------- mnist_compare
 def _worker_args(framework: str, mode: str = "timing", **changes: Any) -> argparse.Namespace:
     args = {"framework": framework, "mode": mode, "run_index": 0, "epochs": 1, "seed": 0}
-    args |= {"threads": "1", "synthetic": True, "train_subset": 256, "root": None}
+    args |= {"model": "mlp", "threads": "1", "synthetic": True}
+    args |= {"train_subset": 256, "root": None}
     return argparse.Namespace(**(args | changes))
 
 
@@ -290,12 +291,12 @@ def _stand_in(mnist_compare: ModuleType, corrupt: bool) -> Any:
     """A replacement for ``_torch_fns``: a separate model loaded from the initial state, with its
     first weight matrix zeroed after loading if ``corrupt`` (the review's scenario)."""
 
-    def torch_fns(initial: dict[str, np.ndarray], threads: str) -> Any:
-        model = mnist_compare.build()
+    def torch_fns(initial: dict[str, np.ndarray], threads: str, name: str) -> Any:
+        model = mnist_compare.build(name)
         model.load_state_dict(initial)
         if corrupt:
             next(iter(model.parameters())).data[...] = 0
-        return mnist_compare._diffcore_fns(model)
+        return mnist_compare._diffcore_fns(model, mnist_compare.LR[name])
 
     return torch_fns
 
@@ -339,9 +340,30 @@ def test_mnist_worker_hashes_the_model_it_trains(
         mnist_compare.check_identical(bad, ours)
 
 
+def test_mnist_cnn_worker(bench: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    mnist_compare = importlib.import_module("mnist_compare")
+    monkeypatch.setattr(mnist_compare, "_torch_fns", _stand_in(mnist_compare, corrupt=False))
+    ours = mnist_compare.worker(_worker_args("diffcore", model="cnn"))
+    other = mnist_compare.worker(_worker_args("torch", model="cnn"))
+    assert ours["params"] == (8 * 9 + 8) + (16 * 8 * 9 + 16) + (784 * 64 + 64) + (64 * 10 + 10)
+    mnist_compare.check_identical(other, ours)
+    assert other["final_train_loss"] == ours["final_train_loss"]
+
+
+@pytest.mark.parametrize("name", ["mlp", "cnn"])
+def test_mnist_compare_trains_the_example_with_its_settings(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "examples"))
+    mnist_compare = importlib.import_module("mnist_compare")
+    example = importlib.import_module(f"mnist_{name}")
+    assert repr(mnist_compare.build(name)) == repr(example.build())
+    assert (mnist_compare.LR[name], mnist_compare.BATCH[name]) == (example.LR, example.BATCH)
+
+
 def _driver_args(**changes: Any) -> argparse.Namespace:
     args = {"quick": True, "runs": 2, "epochs": None, "seed": 0, "train_subset": 256}
-    args |= {"threads": "1", "root": None, "synthetic": True}
+    args |= {"model": "mlp", "threads": "1", "root": None, "synthetic": True}
     return argparse.Namespace(**(args | changes))
 
 
@@ -413,7 +435,7 @@ def test_mnist_worker_processes_measure_time_or_memory_never_both(
     pytest.importorskip("psutil")
     mnist_compare = importlib.import_module("mnist_compare")
     monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
-    argv = "--epochs 1 --seed 0 --threads 1 --train-subset 1000 --synthetic".split()
+    argv = "--model mlp --epochs 1 --seed 0 --threads 1 --train-subset 1000 --synthetic".split()
     timing = mnist_compare.spawn_worker("diffcore", "timing", 0, argv)
     memory = mnist_compare.spawn_worker("diffcore", "memory", 0, argv)
     mnist_compare.check_identical(memory, timing)
