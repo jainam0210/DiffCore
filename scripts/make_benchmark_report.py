@@ -47,6 +47,7 @@ from _bench import WARMUP  # noqa: E402  (the warm-up count is code, not a resul
 
 RESULTS = ROOT / "benchmarks" / "results"
 FINAL_RUN = ROOT / "docs" / "results" / "final_run.txt"
+FIRST_RUN = "20261223T175220Z-final"  # superseded: see D108
 REPORT = ROOT / "docs" / "BENCHMARK_RESULTS.md"
 IMAGES = ROOT / "docs" / "images" / "bench"
 THREADS = ROOT / "docs" / "results" / "threads" / "20261223T132044Z.json"
@@ -383,6 +384,7 @@ def headline(raw: Raw) -> list[str]:
         "MNIST training at 1 thread, the setting that is most comparable between frameworks and",
         "machines (D105). Details and the other thread setting are under [MNIST](#mnist).",
     )
+    used = seeds(raw)
     rows = []
     for model in MODELS:
         summary = raw.mnist(model, "1")["summary"]
@@ -390,10 +392,11 @@ def headline(raw: Raw) -> list[str]:
         name = model.upper()
         for framework in FRAMEWORKS:
             s = summary[framework]
+            samples = run_accuracies(raw, model, "1", framework)
             rows.append(
                 (
                     f"{name}, {NAMES[framework]}",
-                    f"{accuracy(raw, model, '1', framework):.4f}",
+                    mean_range(samples, "{:.4f}".format) if used else f"{samples[0]:.4f}",
                     sig(s["time_per_epoch_s"]["median"]),
                     f"{s['params']:,}",
                     mib(s["rss_sampled_max_bytes"]["median"]),
@@ -403,7 +406,7 @@ def headline(raw: Raw) -> list[str]:
     lines += table(
         (
             "Model",
-            "Comparison test accuracy",
+            "Comparison test accuracy" + (", mean (range over seeds)" if used else ""),
             "Time per epoch, s",
             "Parameters",
             "Peak training RSS, MiB",
@@ -418,8 +421,9 @@ def headline(raw: Raw) -> list[str]:
     )
     lines += para(
         "The accuracies above come from the comparison with torch, which trains every model for",
-        f"{raw.mnist('mlp', '1')['epochs']} epochs. The final example runs, whose number of epochs",
-        "is tuned too, reach a test accuracy of",
+        f"{raw.mnist('mlp', '1')['epochs']} epochs"
+        + (f" with each of the seeds {joined([str(v) for v in used])}." if used else "."),
+        "The final example runs, whose number of epochs is tuned too, reach a test accuracy of",
         joined([f"{raw.example(m)['test_accuracy']:.4f} ({m.upper()})" for m in MODELS])
         + ": see [final example runs](#final-example-runs-tuned-settings).",
     )
@@ -627,6 +631,8 @@ def ops_section(raw: Raw) -> list[str]:
     slowest = sorted(ratio, key=ratio.__getitem__, reverse=True)[:3]
     small = [n for n in cells if n.endswith(" small")]
     extra = [(cells[n]["dc_no_grad"] - cells[n]["numpy"]) * 1e6 for n in small]
+    large = {n: c["dc_no_grad"] / c["numpy"] for n, c in cells.items() if n.endswith(" large")}
+    most = max(large, key=large.__getitem__)
     matmul = [ratio[n] for n in cells if n.startswith("matmul ")]
     by_backward = {
         n: (c["dc_forward_backward"] - c["dc_forward"]) / c["numpy"] for n, c in cells.items()
@@ -642,19 +648,15 @@ def ops_section(raw: Raw) -> list[str]:
     lines += bullets(
         [
             f"Without a graph, DiffCore adds {span(extra)} µs to a NumPy call on a small tensor. "
-            "On large tensors most of that disappears in the arithmetic.",
+            f"On large tensors it takes {span(list(large.values()))} times as long as the NumPy "
+            f"call; the largest ratio is that of `{most}`.",
             f"Forward plus backward takes {span(list(ratio.values()))} times as long as in torch. "
             f"DiffCore is faster in {len(faster)} of {len(ratio)} cells "
             f"({joined([f'`{n}`' for n in faster])}).",
             f"For matrix products the ratio is {span(matmul)}: the time is spent in BLAS.",
             "The largest ratios are " + joined([f"`{n}` ({sig(ratio[n])})" for n in slowest]) + ".",
             *slow_backward(odd, by_backward),
-            claim(
-                all(c["dc_forward"] < c["dc_no_grad"] for n, c in cells.items() if n in small),
-                "On small tensors the `no_grad` column is slower than the forward pass that "
-                "records a graph. That is not an error: the timed call enters and leaves `no_grad` "
-                "each time, which costs more than recording one node.",
-            ),
+            no_grad_cost(*(dict(op_cells(results[mode])) for mode in MODES)),
         ]
     )
     if noisy:
@@ -664,6 +666,33 @@ def ops_section(raw: Raw) -> list[str]:
             "differences of that size at this setting are noise that the IQR does not capture.",
         )
     return lines + source(raw, *both("ops"))
+
+
+def no_grad_cost(one: dict[str, Any], default: dict[str, Any]) -> str:
+    """Why `no_grad` is the slower column on small tensors, and the ops where it is not."""
+
+    def exceptions(rows: dict[str, Any]) -> list[str]:
+        cells = {n: medians(row) for n, row in rows.items() if n.endswith(" small")}
+        return [n for n, c in cells.items() if c["dc_forward"] >= c["dc_no_grad"]]
+
+    small, odd = [n for n in one if n.endswith(" small")], exceptions(one)
+    where = f"for {len(small) - len(odd)} of the {len(small)} ops" if odd else "for every op"
+    text = claim(
+        2 * len(odd) < len(small),
+        f"On small tensors the `no_grad` column is slower than the forward pass that records a "
+        f"graph {where}. That is not an error: the timed call enters and leaves `no_grad` each "
+        "time, which usually costs more than recording one node.",
+    )
+    if odd:
+        times = [
+            f"`{n}` ({medians(one[n])['dc_no_grad'] * 1e6:.2f} µs with `no_grad`, "
+            f"{medians(one[n])['dc_forward'] * 1e6:.2f} µs with a graph)"
+            for n in odd
+        ]
+        text += f" It is the other way round for {joined(times)}. The cause was not measured."
+        if not set(odd) & set(exceptions(default)):
+            text += " It does not happen at the default setting."
+    return text
 
 
 def slow_backward(odd: list[str], by_backward: dict[str, float]) -> list[str]:
@@ -1153,6 +1182,7 @@ def parity_check(raw: Raw, n_test: int) -> list[str]:
             + " the largest range between seeds.",
             "**Between thread settings.** Changing only the number of threads moves one framework "
             f"by up to {max(by_threads)} images at the same seed, {rounding}.",
+            *equal_seeds(raw, used),
         ]
     else:
         items = [
@@ -1184,6 +1214,39 @@ def parity_check(raw: Raw, n_test: int) -> list[str]:
         + f" (DiffCore and torch{', means over the seeds' if used else ''})."
     )
     return lines + bullets(items)
+
+
+def equal_seeds(raw: Raw, used: list[int]) -> list[str]:
+    """Different seeds that reach the same accuracy, which could look like a seed without effect."""
+    found = []
+    for model in MODELS:
+        for mode in MODES:
+            for framework in FRAMEWORKS:
+                rows = [
+                    r for r in raw.mnist(model, mode)["timing_runs"] if r["framework"] == framework
+                ]
+                by_accuracy: dict[float, list[dict[str, Any]]] = {}
+                for row in rows:
+                    by_accuracy.setdefault(row["test_accuracy"], []).append(row)
+                for same in by_accuracy.values():
+                    if len(same) == 1:
+                        continue
+                    for key in ("initial_parameters_sha256", "batch_order_sha256"):
+                        distinct = len({r[key] for r in same}) == len(same)
+                        claim(distinct, f"runs with different seeds differ in {key}")
+                    names = joined([str(used[r["run_index"]]) for r in same])
+                    losses = joined([f"{r['final_train_loss']:.5f}" for r in same])
+                    found.append(
+                        f"{model.upper()}, {NAMES[framework]}, {raw.mode_label(mode)}: seeds "
+                        f"{names}, with final training losses {losses}"
+                    )
+    if not found:
+        return []
+    return [
+        "**Equal accuracies.** Some different seeds reach exactly the same test accuracy "
+        f"({'; '.join(found)}). The seed did take effect: the hashes of the initial weights and of "
+        "the batch order differ between these runs."
+    ]
 
 
 def example_runs(raw: Raw) -> list[str]:
@@ -1505,6 +1568,23 @@ def used_files(raw: Raw) -> list[str]:
     return lines + table(("File", "SHA-256"), rows, left=2)
 
 
+def superseded(raw: Raw) -> list[str]:
+    """One sentence on the first final run, which stays in the repository. No number of it is used,
+    but its files are checked like those of the reported run."""
+    if raw.name == FIRST_RUN:
+        return []
+    first = Raw(RESULTS / FIRST_RUN)
+    battery = first.manifest["starts"][0]["machine"]["ac_power_online"] is False
+    return para(
+        claim(
+            battery and seeds(first) is None,
+            f"An earlier run, [`{FIRST_RUN}`](../benchmarks/results/{FIRST_RUN}/), started on "
+            "battery power and used a single seed; it is kept in the repository but superseded, "
+            "and no number on this page comes from it.",
+        )
+    )
+
+
 def render(raw: Raw) -> str:
     """The whole report."""
     lines = [
@@ -1518,6 +1598,7 @@ def render(raw: Raw) -> str:
             "section on [BLAS threads](#blas-threads), from an earlier diagnostic run.",
             "`scripts/make_benchmark_report.py` writes the page.",
         ),
+        *superseded(raw),
         *headline(raw),
         *objectives(),
         *environment(raw),

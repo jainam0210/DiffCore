@@ -54,9 +54,9 @@ ACCURACY = {  # per seed, invented
 
 
 def _as_step_7c_run(folder: Path, slowdown: bool = True) -> None:
-    """Turn a copy of the first final run into one in the format since D108: three seeds, AC power,
-    recorded thread counts, constants and temperatures. Without ``slowdown``, the default thread
-    setting is as fast as 1 thread and no epoch gets slower."""
+    """Give a copy of a final run, also one from before D108, invented values in the format since
+    D108: three seeds, AC power, thread counts, constants and temperatures. Without ``slowdown``,
+    the default thread setting is as fast as 1 thread and no epoch gets slower."""
 
     def comparison(record: dict[str, Any]) -> None:
         result = record["results"]
@@ -116,9 +116,66 @@ def test_report_follows_a_run_with_three_seeds(report: ModuleType, results: Path
     assert "same seed, and both" not in text and "**One seed.**" not in text
     assert "Both counts were read from the libraries in every run." in text
     assert "**Warm-up.** 7 untimed runs" in text  # the manifest's count, not today's code
-    assert "battery" not in text.lower()
+    assert "**battery**" not in text and "The run started on battery" not in text
+    assert "Battery power." not in text
     assert "| `ops` | 50 | 800 | 91 | 3,100 |" in text
     assert "the CPU was at 91 °C (MLP) and 91 °C (CNN) when the comparisons ended" in text
+
+
+def test_first_run_is_superseded_and_mentioned_once(report: ModuleType) -> None:
+    text = REPORT.read_text(encoding="utf-8")
+    sentences = [part for part in text.split("\n\n") if report.FIRST_RUN in part]
+    assert len(sentences) == 1
+    sentence = " ".join(sentences[0].split())
+    for words in ("battery power", "a single seed", "superseded", "no number on this page"):
+        assert words in sentence
+
+
+def test_run_from_before_d108_can_still_be_reported(report: ModuleType) -> None:
+    text = _rendered(report, report.RESULTS / report.FIRST_RUN)
+    assert "**The run started on battery.**" in text and "**One seed.**" in text
+    assert "| Model | Comparison test accuracy | Time per epoch, s |" in text
+    assert "superseded" not in text and "**Equal accuracies.**" not in text
+
+
+def test_headline_shows_the_spread_over_the_seeds(report: ModuleType, results: Path) -> None:
+    _as_step_7c_run(results)
+    text = _rendered(report, results)
+    assert "| Comparison test accuracy, mean (range over seeds) |" in text
+    assert "| MLP, DiffCore | 0.9713 (0.9700–0.9730) |" in text
+
+
+def test_seeds_with_equal_accuracy_must_differ_in_their_start(report: ModuleType) -> None:
+    raw = report.Raw(report.final_run())
+    first, second = (
+        r for r in raw.mnist("cnn", "1")["timing_runs"][:4] if r["framework"] == "torch"
+    )
+    second["test_accuracy"] = first["test_accuracy"]
+    (text,) = report.equal_seeds(raw, [0, 1, 2])
+    assert "CNN, torch, 1 thread: seeds 0 and 1, with final training losses" in text
+    second["batch_order_sha256"] = first["batch_order_sha256"]
+    with pytest.raises(report.ReportError, match="batch_order_sha256"):
+        report.equal_seeds(raw, [0, 1, 2])
+
+
+def test_no_grad_exceptions_are_named(report: ModuleType) -> None:
+    def rows(slower: int) -> dict[str, Any]:
+        """Three small ops; in the first ``slower`` of them, recording a graph takes longer."""
+        cells = {}
+        for i, op in enumerate(("add", "mul", "relu")):
+            row = {column: {"median": 1e-6} for column in report.OPS_COLUMNS}
+            row["dc_no_grad"] = {"median": 3e-6}
+            row["dc_forward"] = {"median": 4e-6 if i < slower else 2e-6}
+            cells[f"{op} small"] = row
+        return cells
+
+    assert "for every op." in report.no_grad_cost(rows(0), rows(0))
+    text = report.no_grad_cost(rows(1), rows(0))
+    assert "for 2 of the 3 ops" in text and "does not happen at the default setting" in text
+    assert "`add small` (3.00 µs with `no_grad`, 4.00 µs with a graph)" in text
+    assert "default setting" not in report.no_grad_cost(rows(1), rows(1))
+    with pytest.raises(report.ReportError, match="do not support"):
+        report.no_grad_cost(rows(2), rows(0))
 
 
 def test_report_does_not_claim_a_slowdown_that_did_not_happen(
