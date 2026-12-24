@@ -414,10 +414,14 @@ def headline(raw: Raw) -> list[str]:
         rows,
     )
     mlp, cnn = (epoch_ratio(raw, model, "1") for model in MODELS)
+    before = [
+        mib(raw.mnist("mlp", "1")["summary"][f]["rss_baseline_bytes"]["median"]) for f in FRAMEWORKS
+    ]
     lines += para(
         f"A DiffCore epoch takes {sig(mlp)} times as long as a torch epoch for the MLP and",
         f"{sig(cnn)} times as long for the CNN. Peak RSS is mostly the interpreter, the libraries",
-        "and the data set, not training: see [memory](#memory).",
+        f"and the data set, not training: the MLP processes hold {before[0]} MiB (DiffCore) and",
+        f"{before[1]} MiB (torch) before the first step. See [memory](#memory).",
     )
     lines += para(
         "The accuracies above come from the comparison with torch, which trains every model for",

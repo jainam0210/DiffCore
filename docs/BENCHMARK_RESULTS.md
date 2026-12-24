@@ -22,7 +22,8 @@ the other thread setting are under [MNIST](#mnist).
 | CNN, torch | 0.9864 (0.9860–0.9868) | 4.14 | 52,138 | 556.8 |
 
 A DiffCore epoch takes 1.34 times as long as a torch epoch for the MLP and 2.94 times as long for the CNN. Peak RSS
-is mostly the interpreter, the libraries and the data set, not training: see [memory](#memory).
+is mostly the interpreter, the libraries and the data set, not training: the MLP processes hold 247.4 MiB (DiffCore)
+and 530.7 MiB (torch) before the first step. See [memory](#memory).
 
 The accuracies above come from the comparison with torch, which trains every model for 5 epochs with each of the
 seeds 0, 1 and 2. The final example runs, whose number of epochs is tuned too, reach a test accuracy of 0.9791 (MLP)
