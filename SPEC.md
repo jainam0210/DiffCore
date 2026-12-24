@@ -164,8 +164,8 @@ README.md, CLAUDE.md, AGENTS.md (identical content), LICENSE (MIT), docs/ARCHITE
 docs/DESIGN_DECISIONS.md, docs/MATHEMATICAL_FOUNDATIONS.md (each derivation links to the source file
 and function that implements it), docs/LEARNING_GUIDE.md (15-stage reading order of the real files,
 worked examples with expected intermediate values, exercises, debugging walkthroughs, common
-mistakes), docs/INTERVIEW_GUIDE.md (40+ questions from the brief plus "what went wrong" stories taken
-from REVIEW.md and the mutation audit), docs/BENCHMARK_RESULTS.md, docs/MUTATION_AUDIT.md.
+mistakes), docs/TECHNICAL_QA.md (a technical Q&A with a "Lessons learned" section),
+docs/BENCHMARK_RESULTS.md, docs/MUTATION_AUDIT.md.
 
 ## 8. Out of scope
 
