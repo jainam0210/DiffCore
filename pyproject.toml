@@ -47,6 +47,11 @@ bench = ["psutil"]
 [tool.hatch.version]
 path = "src/diffcore/__init__.py"
 
+[tool.hatch.build.targets.sdist]
+# Raw benchmark runs and plots are most of the repository's size and stay in git only. The tests
+# of the benchmark report and of the links in the docs read them, so those need a git checkout.
+exclude = ["/benchmarks/results", "/runs", "/docs/images/**/*.png"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/diffcore"]
 
