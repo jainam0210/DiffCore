@@ -25,7 +25,7 @@ and semantics follow PyTorch, which serves as the reference in the tests and is 
 
 ## Install
 
-Python 3.11 or newer. CI tests 3.11 and 3.14 on Linux.
+Python 3.11 or newer, `git` and `make`. CI tests 3.11 and 3.14 on Linux.
 
 ```bash
 git clone https://github.com/jainam0210/DiffCore.git
@@ -91,11 +91,16 @@ test accuracy 1.00
 ```
 
 The generated digits are easy on purpose. For the real data, use `load_mnist("train")` and `load_mnist("test")` from
-`diffcore.data`, or run the full example, which also saves, reloads and predicts:
+`diffcore.data`, or run the full example, which also saves, reloads and predicts. The first command is a short trial, the
+second the full run:
 
 ```bash
+python examples/mnist_mlp.py --limit 10000 --skip-test --epochs 1
 python examples/mnist_mlp.py
 ```
+
+MNIST is downloaded once. The examples without `mnist` in their name, such as `python examples/xor.py`, need no download.
+Every example writes its plots and a record of the run to `runs/<name>/<time>/`.
 
 <p align="center">
   <img src="docs/images/graphs/scalar_expression.svg" width="300"
@@ -282,6 +287,7 @@ docs/                see below
 | [Benchmark results](docs/BENCHMARK_RESULTS.md) | speed, memory, accuracy and how they were measured |
 | [Limitations](docs/LIMITATIONS.md) | what is missing or slow, and what to do instead |
 | [Mutation audit](docs/MUTATION_AUDIT.md) | every deliberate bug and the test that caught it |
+| [Hands-on issues](docs/HANDS_ON_ISSUES.md) | what using the library by hand turned up, and the fixes |
 | [Review](REVIEW.md) | the findings of the independent review and their fixes |
 | [Specification](SPEC.md) | the scope and the acceptance criteria |
 | [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) | the rules for coding agents that work on this repository |

@@ -275,11 +275,23 @@ does not grow.
 The model is `Sequential(Linear(784, 64), ReLU(), Linear(64, 10))`, trained with `CrossEntropyLoss` and `Adam`.
 
 ```python
+import diffcore as dc
+from diffcore import nn, optim
+from diffcore.data import DataLoader, TensorDataset, synthetic
+
+images, labels = synthetic.make_fake_digits(256, seed=0)
+loader = DataLoader(TensorDataset(images, labels), batch_size=64, shuffle=True, seed=0)
+model = nn.Sequential(nn.Linear(784, 64), nn.ReLU(), nn.Linear(64, 10))
+criterion = nn.CrossEntropyLoss()
+optimizer = optim.Adam(model.parameters())
+
 for inputs, targets in loader:                # 1
     optimizer.zero_grad()                     # 2
     loss = criterion(model(inputs), targets)  # 3 and 4
     loss.backward()                           # 5
     optimizer.step()                          # 6
+
+assert loss.shape == () and loss.dtype == dc.float32
 ```
 
 1. **Batch** (`data/dataloader.py`). `DataLoader.__iter__` takes the next part of the epoch's order. `DataLoader._fetch`

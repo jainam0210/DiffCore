@@ -59,60 +59,96 @@ z = x * y + x ** 2; z.backward(); dc.viz.render(z, "graph.svg")` works.
 ## 3. Functional scope (acceptance checklist)
 
 Each line becomes a row in the final status table in README with its test file.
+A ticked box is done, and the files after "Covered by" test it.
 
 ### 3.1 Tensor and ops
-- [ ] Tensor class with the attributes, constructors and conversions of D4-D7; float32/float64 with
+- [x] Tensor class with the attributes, constructors and conversions of D4-D7; float32/float64 with
       gradients, integer and bool tensors without.
-- [ ] Every op listed in D12 with forward and backward, the documented conventions at
+      Covered by: `tests/unit/test_tensor.py`, `tests/unit/test_dtypes.py`,
+      `tests/unit/test_protocols.py`.
+- [x] Every op listed in D12 with forward and backward, the documented conventions at
       non-differentiable points, and a gradcheck test per op.
-- [ ] NumPy broadcasting for all binary ops with a single `unbroadcast` used by every rule (D10).
+      Covered by: `tests/gradcheck/test_ops.py`, `tests/gradcheck/test_ops_elementwise.py`,
+      `tests/gradcheck/test_ops_reduce.py`, `tests/gradcheck/test_ops_linalg.py`,
+      `tests/gradcheck/test_ops_shape.py`, `tests/gradcheck/test_ops_index.py`,
+      `tests/gradcheck/test_ops_activation.py`, `tests/gradcheck/test_ops_conv.py`,
+      `tests/gradcheck/test_functional_gradcheck.py`, `tests/unit/test_ops_conventions.py`.
+- [x] NumPy broadcasting for all binary ops with a single `unbroadcast` used by every rule (D10).
       Tests: scalar-to-tensor, vector-to-matrix, multiple singleton dims, new leading dims, bias
       broadcasting in Linear, mul/div broadcasting, incompatible shapes raise.
-- [ ] Indexing and slicing (basic, integer arrays, boolean masks, repeated indices accumulate).
+      Covered by: `tests/unit/test_broadcast.py`, `tests/gradcheck/test_broadcasting.py`,
+      `tests/gradcheck/test_ops_elementwise.py`.
+- [x] Indexing and slicing (basic, integer arrays, boolean masks, repeated indices accumulate).
+      Covered by: `tests/gradcheck/test_ops_index.py`, `tests/reference/test_ops_index_reference.py`.
 
 ### 3.2 Autograd
-- [ ] Dynamic DAG, Function-object nodes, iterative topological sort, single visit per node (D8, D9).
-- [ ] Scalar backward; explicit upstream gradient for non-scalar outputs; shape-checked.
-- [ ] Shared nodes, repeated use (`x*x + x`), branching, shared parameters across layers.
-- [ ] Accumulation across backward calls; `zero_grad`; `retain_grad`; `detach`; graph freeing and
+- [x] Dynamic DAG, Function-object nodes, iterative topological sort, single visit per node (D8, D9).
+      Covered by: `tests/unit/test_autograd.py`.
+- [x] Scalar backward; explicit upstream gradient for non-scalar outputs; shape-checked.
+      Covered by: `tests/unit/test_autograd.py`, `tests/reference/test_autograd_reference.py`.
+- [x] Shared nodes, repeated use (`x*x + x`), branching, shared parameters across layers.
+      Covered by: `tests/unit/test_autograd.py`.
+- [x] Accumulation across backward calls; `zero_grad`; `retain_grad`; `detach`; graph freeing and
       the error on a second backward without `retain_graph=True`.
-- [ ] `no_grad`, `enable_grad`, `set_grad_enabled`; inference builds no graph.
-- [ ] Graph of depth 100,000 backpropagates without RecursionError.
+      Covered by: `tests/unit/test_autograd.py`, `tests/unit/test_optim.py`.
+- [x] `no_grad`, `enable_grad`, `set_grad_enabled`; inference builds no graph.
+      Covered by: `tests/unit/test_autograd.py`.
+- [x] Graph of depth 100,000 backpropagates without RecursionError.
+      Covered by: `tests/unit/test_autograd.py`.
 
 ### 3.3 Numerical stability (D14)
-- [ ] Stable softmax, log_softmax, logsumexp, sigmoid, BCE-with-logits, cross-entropy.
-- [ ] Tests with logits of +/-1e4, inputs near 0 for log/sqrt, all -inf rows, nan/inf propagation;
+- [x] Stable softmax, log_softmax, logsumexp, sigmoid, BCE-with-logits, cross-entropy.
+      Covered by: `tests/unit/test_stability.py`, `tests/gradcheck/test_ops_activation.py`,
+      `tests/gradcheck/test_functional_gradcheck.py`.
+- [x] Tests with logits of +/-1e4, inputs near 0 for log/sqrt, all -inf rows, nan/inf propagation;
       behaviour documented honestly in a table.
+      Covered by: `tests/unit/test_stability.py`, `tests/reference/test_stability_reference.py`.
 
 ### 3.4 Neural networks
-- [ ] Module, Parameter, buffers, Sequential, ModuleList, train/eval propagation, state_dict (D15).
-- [ ] Linear, Dropout, BatchNorm1d, LayerNorm, Conv2d, MaxPool2d, AvgPool2d, Flatten, activation
+- [x] Module, Parameter, buffers, Sequential, ModuleList, train/eval propagation, state_dict (D15).
+      Covered by: `tests/unit/test_module.py`.
+- [x] Linear, Dropout, BatchNorm1d, LayerNorm, Conv2d, MaxPool2d, AvgPool2d, Flatten, activation
       modules (D16, D17).
-- [ ] `nn.init` functions with torch-matching formulas (D18) and a short doc section on variance
+      Covered by: `tests/unit/test_layers.py`, `tests/unit/test_norm.py`, `tests/unit/test_conv.py`,
+      `tests/reference/test_nn_reference.py`, `tests/reference/test_norm_reference.py`,
+      `tests/reference/test_cnn_reference.py`.
+- [x] `nn.init` functions with torch-matching formulas (D18) and a short doc section on variance
       preservation and vanishing/exploding gradients, with a measured demo (activation std per layer
       for zero, too-small, Xavier and He init in a 10-layer ReLU MLP).
-- [ ] Losses: MSE, L1, BCE, BCEWithLogits, CrossEntropy (index and probability targets), NLL, with
+      Covered by: `tests/unit/test_init.py`, `tests/reference/test_init_reference.py`,
+      `tests/integration/test_examples.py`.
+- [x] Losses: MSE, L1, BCE, BCEWithLogits, CrossEntropy (index and probability targets), NLL, with
       mean/sum/none (D19).
+      Covered by: `tests/unit/test_losses.py`, `tests/unit/test_functional_validation.py`,
+      `tests/gradcheck/test_functional_gradcheck.py`, `tests/reference/test_functional_reference.py`.
 
 ### 3.5 Optimisation
-- [ ] SGD (momentum, dampening, Nesterov, weight decay), Adam, AdamW with exact torch semantics (D20).
-- [ ] StepLR, ExponentialLR, CosineAnnealingLR.
-- [ ] Optimizer state_dict save/load allows exact training resumption (tested: train 10 steps, save,
+- [x] SGD (momentum, dampening, Nesterov, weight decay), Adam, AdamW with exact torch semantics (D20).
+      Covered by: `tests/unit/test_optim.py`, `tests/reference/test_optim_reference.py`.
+- [x] StepLR, ExponentialLR, CosineAnnealingLR.
+      Covered by: `tests/unit/test_lr_scheduler.py`, `tests/reference/test_lr_scheduler_reference.py`.
+- [x] Optimizer state_dict save/load allows exact training resumption (tested: train 10 steps, save,
       load into fresh objects, train 10 more == 20 straight steps, bitwise in float64).
+      Covered by: `tests/integration/test_resume.py`.
 
 ### 3.6 Data, training, persistence, visualisation
-- [ ] Dataset, TensorDataset, DataLoader with deterministic shuffling, drop_last, transforms (D22).
-- [ ] MNIST loader with mirror fallback, checksums, cache and validation split (D23, D59, D67): cached
+- [x] Dataset, TensorDataset, DataLoader with deterministic shuffling, drop_last, transforms (D22).
+      Covered by: `tests/unit/test_data.py`.
+- [x] MNIST loader with mirror fallback, checksums, cache and validation split (D23, D59, D67): cached
       IDX files, then a cached npz, then download IDX, then download npz; a corrupt cached file
       raises and is never silently re-downloaded. The loader never substitutes synthetic data; the
       synthetic fallback is the explicit `--synthetic` flag of the MNIST examples. Dataset
       provenance and licence (CC BY-SA 3.0, LeCun and Cortes) in README.
-- [ ] `fit`, `evaluate`, History, run records, metrics (accuracy, confusion matrix, MSE, MAE, R2)
+      Covered by: `tests/unit/test_mnist.py`, `tests/integration/test_examples.py`.
+- [x] `fit`, `evaluate`, History, run records, metrics (accuracy, confusion matrix, MSE, MAE, R2)
       (D26).
-- [ ] Safe `.npz` + JSON serialization for modules and optimizers; useful errors for missing,
+      Covered by: `tests/unit/test_training.py`, `tests/unit/test_metrics.py`.
+- [x] Safe `.npz` + JSON serialization for modules and optimizers; useful errors for missing,
       unexpected, shape and dtype mismatches and corrupt files (D24).
-- [ ] DOT/SVG graph visualisation with parameter/input/intermediate/op styling, shapes, optional
+      Covered by: `tests/unit/test_serialization.py`.
+- [x] DOT/SVG graph visualisation with parameter/input/intermediate/op styling, shapes, optional
       values and gradients; 3 example graphs committed as SVG (D25).
+      Covered by: `tests/unit/test_viz.py`.
 
 ## 4. Demonstrations (`examples/`, each runnable as `python examples/<name>.py`)
 

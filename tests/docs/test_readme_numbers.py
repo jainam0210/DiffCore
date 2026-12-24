@@ -21,11 +21,6 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 RESULTS = "docs/BENCHMARK_RESULTS.md"
 EVIDENCE = {RESULTS, "docs/MUTATION_AUDIT.md", "REVIEW.md"}
 
-# Written on another branch (step 9, lane B). Lane B also adds docs/HANDS_ON_ISSUES.md, so once
-# that file is here the branches are merged and the link has to resolve like any other.
-FROM_LANE_B = {"docs/TECHNICAL_QA.md"}
-LANE_B_MERGED = (ROOT / "docs" / "HANDS_ON_ISSUES.md").exists()
-
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```$", re.M | re.S)
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 # Not part of a word, so the digits of float32, D105 and test_x2 are not numbers.
@@ -111,8 +106,6 @@ def _local_links(doc: str) -> list[str]:
 def test_relative_link_resolves(doc: str, target: str) -> None:
     path, _, anchor = target.partition("#")
     linked = (ROOT / doc).parent / path if path else ROOT / doc
-    if path in FROM_LANE_B and not LANE_B_MERGED and not linked.exists():
-        pytest.xfail(f"{path} comes from lane B and must exist after the merge")
     assert linked.exists(), f"broken link {target}"
     if anchor:
         text = linked.read_text(encoding="utf-8")

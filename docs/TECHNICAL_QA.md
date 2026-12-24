@@ -1026,10 +1026,11 @@ process. During training it grows by 0.8 MiB (MLP) and 9.9 MiB (CNN). `tracemall
 allocate, and sees a peak of 2.2 and 12.5 MiB. The first is smaller because memory freed during setup is used again
 without RSS growing ([Benchmarks, Memory](BENCHMARK_RESULTS.md#memory)).
 
-The PyTorch process peaks at 542.3 and 556.8 MiB. Most of that difference exists before training starts, since loading
-PyTorch itself takes memory. It would be wrong to conclude that DiffCore trains with half the memory. One reason why the
-CNN needs more than the MLP is that convolution temporarily expands its input by roughly the number of kernel entries
-(Q28).
+The PyTorch process peaks at 542.3 and 556.8 MiB. Before the first step of the MLP, however, it already holds 530.7 MiB,
+against 247.4 MiB for DiffCore ([Benchmarks, MNIST, 1 thread](BENCHMARK_RESULTS.md#mnist-1-thread-headline)), since
+loading PyTorch itself takes memory. It would be wrong to conclude that DiffCore trains with half the memory. One reason
+why the CNN needs more than the MLP is that convolution temporarily expands its input by roughly the number of kernel
+entries (Q28).
 
 **Code:** [`benchmarks/_bench.py`](../benchmarks/_bench.py): `monitor_rss`. Decision D102.
 
@@ -1100,7 +1101,7 @@ for statistical statements about accuracy.
 
 ## Lessons learned
 
-Ten things that went wrong or nearly did, each with its evidence in the repository.
+Ten things that went wrong or nearly did. The evidence is in the repository, except where an entry says otherwise.
 
 ### 1. The documented rule was not PyTorch's rule
 
@@ -1233,16 +1234,18 @@ Ten things that went wrong or nearly did, each with its evidence in the reposito
 
 ### 10. A data set that depends on someone else's server
 
-- **Situation.** The MNIST examples download their data from a public mirror that this project does not control. A
-  second source and pinned checksums existed from the start.
-- **What happened.** During the independent review, the live download stalled, and a second attempt with a time limit
-  failed as well. Whether the mirror was reachable remained unverified ([Review, Summary](../REVIEW.md#summary)). In the
-  same part of the code, the review found that a damaged file in the local cache could go unreported when its partner
-  file was missing ([Review, R19](../REVIEW.md#r19--a-corrupt-half-of-the-mnist-cache-can-go-unreported)).
-- **How it was found.** The reviewer ran the network test, which is excluded from the normal test run, and tried
-  incomplete caches.
-- **Fix.** The stall itself needed no change in the code. Because the files are cached and identified by checksum, the
-  reviewer could verify the real data without the network. The gap in the cache check was closed: a damaged file is now
-  always reported (D99, commit `d8f4996`).
-- **Lesson.** Expect every download to fail one day. Cache the files, identify them by checksum and not by origin, keep
-  the normal tests offline, and never replace missing data with something else silently.
+- **Situation.** MNIST has an original home, yann.lecun.com, which is the obvious place to download it from.
+- **What happened.** During planning, those files returned an error 403 or an expired page. The review later showed two
+  more weak points. Its own live download stalled, and a second attempt with a time limit failed too ([Review,
+  Summary](../REVIEW.md#summary)). And a damaged file in the local cache could go unreported when the other half of its
+  image and label pair was missing ([Review, R19](../REVIEW.md#r19--a-corrupt-half-of-the-mnist-cache-can-go-unreported)).
+- **How it was found.** By requesting the files before writing the loader, and later by a reviewer who ran the real
+  download and tried incomplete caches. The failed requests to the original site were noted during planning only; the
+  repository has no record of them.
+- **Fix.** The loader downloads the four IDX files from PyTorch's mirror on S3. If that fails, it takes one `mnist.npz`
+  from Google Cloud Storage. Every file has a pinned SHA-256 that is checked after the download and on every load (D23,
+  D59). The checksums were themselves cross-checked: the MD5s of the IDX files match the list in torchvision, and the
+  arrays in the `.npz` equal those in the IDX files. The gap in the cache check is closed, so a damaged file is always
+  reported (D99, commit `d8f4996`). What remains is that nobody can promise a mirror will answer: only the one test
+  marked `network` tries the real downloads, and `make check` leaves it out.
+- **Lesson.** Never depend on one external server for data, and verify what you download.

@@ -1,12 +1,14 @@
-"""Keep docs/MATHEMATICAL_FOUNDATIONS.md and docs/LEARNING_GUIDE.md in step with the code.
+"""Keep the hand-written docs (``DOCS`` below) in step with the code.
 
 Every ```python block is executed exactly as written, in its own empty namespace, so each one can be
 pasted into a fresh interpreter. A ```text block that directly follows a python block (only blank
 lines between) is that block's expected output and must match its stdout. A block that prints must
 have one, and a block that prints nothing must contain an ``assert``. NumPy warnings are errors.
 
-The remaining tests check what the prose points at: relative links, the functions named after a
-link to a source file, and ``tests/...::test_name`` references. No torch, no network."""
+The remaining tests check what the prose points at: relative links with their anchors, repository
+paths in backticks, the functions named next to a link to a source file, and
+``tests/...::test_name`` references. SPEC.md may tick a box only if it names existing test files.
+No torch, no network."""
 
 import ast
 import contextlib
@@ -23,7 +25,10 @@ import diffcore as dc
 ROOT = Path(__file__).resolve().parents[2]
 MATH = ROOT / "docs" / "MATHEMATICAL_FOUNDATIONS.md"
 GUIDE = ROOT / "docs" / "LEARNING_GUIDE.md"
-DOCS = [MATH, GUIDE]
+DOCS = [MATH, GUIDE] + [
+    ROOT / "docs" / name
+    for name in ("ARCHITECTURE.md", "HANDS_ON_ISSUES.md", "LIMITATIONS.md", "TECHNICAL_QA.md")
+]
 
 
 class Block(NamedTuple):
@@ -41,9 +46,10 @@ def _fences(doc: Path) -> list[tuple[int, int, str, str]]:
     for number, line in enumerate(lines, start=1):
         if not line.lstrip().startswith("```"):
             continue
-        assert line.startswith("```"), f"{doc.name}:{number}: indented fences are not extracted"
         if start is None:
-            start, language = number, line[3:].strip()
+            start, language = number, line.lstrip()[3:].strip()
+            runs = language != "python" or line.startswith("```")
+            assert runs, f"{doc.name}:{number}: indented python blocks are not run"
         else:
             fences.append((start, number, language, "\n".join(lines[start : number - 1]) + "\n"))
             start = None
@@ -95,19 +101,24 @@ def test_python_block_runs_as_written(
         assert printed == block.expected
 
 
+def _anchors(doc: Path) -> set[str]:
+    """GitHub's anchor of every heading of a Markdown file."""
+    titles = re.findall(r"^#+ (.+)$", doc.read_text(encoding="utf-8"), re.M)
+    return {re.sub(r"[^\w\- ]", "", t.lower()).strip().replace(" ", "-") for t in titles}
+
+
 @pytest.mark.parametrize("doc", DOCS, ids=lambda d: d.stem)
 def test_relative_links_resolve(doc: Path) -> None:
     text = doc.read_text(encoding="utf-8")
-    anchors = {
-        re.sub(r"[^\w\- ]", "", title.lower()).strip().replace(" ", "-")
-        for title in re.findall(r"^#+ (.+)$", text, re.M)
-    }
     for target in re.findall(r"\]\(([^)\s]+)\)", text):
         path, _, anchor = target.partition("#")
         if path.startswith("http"):
             continue
-        assert not path or (doc.parent / path).exists(), f"broken link {target}"
-        assert path or anchor in anchors, f"no heading for {target}"
+        linked = doc.parent / path if path else doc
+        assert linked.exists(), f"broken link {target}"
+        assert not anchor or anchor in _anchors(linked), f"no heading for {target}"
+    for path in re.findall(r"`((?:src|tests|docs|examples|benchmarks|scripts)/[^`\s:]*)", text):
+        assert (ROOT / path).exists(), f"`{path}` does not exist"
 
 
 def _definitions(path: Path) -> set[str]:
@@ -136,17 +147,32 @@ def _definitions(path: Path) -> set[str]:
 
 @pytest.mark.parametrize("doc", DOCS, ids=lambda d: d.stem)
 def test_named_functions_exist(doc: Path) -> None:
-    """In ``[`path.py`](../path.py): `name`, `Class.method``` every name is defined in that file."""
+    """Every name in ``[`path.py`](../path.py): `name`, `Class.method``` and in
+    ```name` in [`path.py`](../path.py)`` is defined in that file."""
     text = doc.read_text(encoding="utf-8")
     paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text)]
     pattern = r"\]\(\.\./([\w/]+\.py)\):((?: `[^`]+`,?)+)"
     found = [match for p in paragraphs for match in re.findall(pattern, p)]
-    assert found
+    pattern = r"((?:`[^`]+`(?: and |, )?)+) in \[`[^`]+`\]\(\.\./([\w/]+\.py)\)"
+    found += [(path, names) for p in paragraphs for names, path in re.findall(pattern, p)]
+    assert found or doc.stem in ("HANDS_ON_ISSUES", "LIMITATIONS")  # these cite whole files
     for path, listed in found:
-        missing = set(re.findall(r"`([^`]+)`", listed)) - _definitions(ROOT / path)
+        names = {name.partition("(")[0] for name in re.findall(r"`([^`]+)`", listed)}
+        missing = names - _definitions(ROOT / path)
         assert not missing, f"{path} does not define {sorted(missing)}"
     for path, name in re.findall(r"`(tests/[\w/]+\.py)::(\w+)", text):
         assert name in _definitions(ROOT / path), f"{path}::{name} does not exist"
+
+
+def test_every_ticked_spec_item_names_its_tests() -> None:
+    scope = (ROOT / "SPEC.md").read_text(encoding="utf-8")
+    scope = scope.split("\n## 3. ")[1].split("\n## 4. ")[0]
+    items = re.findall(r"^- \[([ x])\] (.*?)(?=^- \[|^#|\Z)", scope, re.M | re.S)
+    assert len(items) == 24
+    for mark, text in items:
+        files = re.findall(r"`(tests/[\w/]+\.py)`", text)
+        assert files if mark == "x" else not files, text
+        assert all((ROOT / f).is_file() for f in files), text
 
 
 def test_every_derivation_names_its_code_and_has_an_example() -> None:
