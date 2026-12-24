@@ -11,6 +11,7 @@ file in `src/diffcore/`, say why each part is there, and work its numbers out by
 2. Work the example **on paper first**, then run it. Every Python block runs on its own, and the text block below it is its exact output
    (`tests/docs/test_doc_examples.py` checks both).
 3. Do the exercises before opening the answers.
+4. When a part is done, test yourself with [TECHNICAL_QA.md](TECHNICAL_QA.md): questions on the same topics, each with a short answer first. Say your own answer aloud before you read it.
 
 **Setup:** `make install`, then `make check`. Nothing here needs a GPU or PyTorch, and no dataset is downloaded until the last part of stage 12.
 
@@ -30,14 +31,14 @@ the few fields that differentiation needs: whether it wants a gradient, the grad
 
 **Read, in order**
 
-1. [`src/diffcore/tensor.py`](../src/diffcore/tensor.py): `Tensor`, `Tensor.__init__`, `Tensor._make`. The state is `data`, `_requires_grad`,
-   `grad`, `_ctx`, `name` and one flag for `retain_grad`.
+1. [`src/diffcore/tensor.py`](../src/diffcore/tensor.py): `Tensor`, `Tensor.__init__`, `Tensor._make`. The state is the array (`_data`, reached
+   through the property `data`), a version counter, `_requires_grad`, `grad`, `_ctx`, `name` and one flag for `retain_grad`. Assigning to `data` raises the version; stage 5 shows why that matters (D81).
 2. The same file: `_to_array` and `_check_array` hold the dtype rules, `Tensor.requires_grad` the "floating only" rule.
 3. [`src/diffcore/tensor.py`](../src/diffcore/tensor.py): `Tensor.__add__`, `Tensor.__radd__`, `Tensor._compare`. Operators only forward to ops.
    Comparisons return plain bool tensors.
 
 **Worked example.** Predict each dtype before you run it. Python floats become float32, NumPy arrays keep their dtype, and Python ints become
-int64. A Python scalar never upcasts a tensor (D5).
+int64. A Python scalar never upcasts a tensor (D5), and an int too large for int64 raises `OverflowError` (D86).
 
 ```python
 import numpy as np
@@ -196,7 +197,8 @@ is therefore **dynamic**: Python `if` and `for` need no special support, because
 **Read, in order**
 
 1. [`src/diffcore/autograd.py`](../src/diffcore/autograd.py): `Function.apply`. This is the most important function in the project. It unwraps tensors to arrays,
-   runs `forward`, and links a node only if grad mode is on, some input requires grad, and the output is floating.
+   runs `forward`, and links a node only if grad mode is on, some input requires grad, and the output is floating. When it records, it also copies plain ndarray operands (D82) and notes the version
+   of every tensor whose memory was saved (D81), so that stage 5 can refuse a graph whose inputs have changed.
 2. The same file: `_GradMode`, `_GradModeGuard` and `no_grad` are the switch that `apply` reads.
 3. [`src/diffcore/viz.py`](../src/diffcore/viz.py): `to_dot`, `render`. They walk the same links and draw them.
 
@@ -559,6 +561,7 @@ assert b.grad.shape == (4,) and b.grad[0] == 3.0
 **Read, in order**
 
 1. [`src/diffcore/autograd.py`](../src/diffcore/autograd.py): `backward`, `_accumulate`. The dictionary `grads` does the first kind and `_accumulate` the second.
+   The first gradient is copied into `.grad` and later ones are added to it in place, so `.grad` never shares memory with anything else (D82).
 2. [`src/diffcore/optim/optimizer.py`](../src/diffcore/optim/optimizer.py): `Optimizer.zero_grad`.
 3. [`tests/unit/test_autograd.py`](../tests/unit/test_autograd.py): `test_x_times_x_plus_x`, `test_gradients_accumulate_across_calls`, `test_same_parameter_in_two_layers`.
 
@@ -886,7 +889,9 @@ part of the function being differentiated.
 2. [`src/diffcore/optim/sgd.py`](../src/diffcore/optim/sgd.py): `SGD.step`, with Maths [§19](MATHEMATICAL_FOUNDATIONS.md#19-sgd-momentum-and-nesterov).
 3. [`src/diffcore/optim/adam.py`](../src/diffcore/optim/adam.py): `_adam_step`, with Maths [§20](MATHEMATICAL_FOUNDATIONS.md#20-adam-and-bias-correction) and
    [§21](MATHEMATICAL_FOUNDATIONS.md#21-adamw-and-l2-weight-decay).
-4. [`src/diffcore/optim/lr_scheduler.py`](../src/diffcore/optim/lr_scheduler.py): `LRScheduler`, `CosineAnnealingLR`. They only rewrite `group["lr"]`.
+4. [`src/diffcore/optim/optimizer.py`](../src/diffcore/optim/optimizer.py): `Optimizer.state_dict`, `Optimizer.load_state_dict`. State is stored by parameter position, and a damaged or incomplete
+   checkpoint is refused before anything changes (D92).
+5. [`src/diffcore/optim/lr_scheduler.py`](../src/diffcore/optim/lr_scheduler.py): `LRScheduler`, `CosineAnnealingLR`. They only rewrite `group["lr"]`.
 
 **Worked example.** Two parameters at $(1, 1)$ with gradients $(100, 0.01)$, one step each, learning rate 0.01.
 
@@ -1030,7 +1035,7 @@ python examples/mnist_mlp.py                        # the full run, evaluates th
 ```
 
 It trains a 784-128-64-10 MLP with Adam, saves it, reloads it, checks that the predictions are identical, and classifies single images. The run record goes to
-`runs/mnist_mlp/`. Accuracy and timing are reported elsewhere (see docs/BENCHMARK_RESULTS.md).
+`runs/mnist_mlp/`. Accuracy and timing are in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).
 
 **Exercises**
 
@@ -1083,6 +1088,8 @@ assert first_run == second_run
 - Averaging batch losses equally when the last batch is smaller. Weight each by its size, as `fit` does. With class weights, the right weight of a batch is the sum of its targets' weights
   (stage 14).
 - Forgetting `model.train()` after an evaluation. Dropout stays off and BatchNorm1d keeps using running statistics.
+- Freezing a layer with `layer.eval()` and then calling `fit`. `fit` calls `model.train()` at the start of every epoch, which unfreezes it. In a loop of your own, call `layer.eval()` right after
+  `model.train()` ([LIMITATIONS.md](LIMITATIONS.md#fit-puts-the-whole-model-in-training-mode-every-epoch)).
 - Choosing hyperparameters on the test split. `load_mnist("val")` exists for that (D33).
 
 ## Stage 13: Numerical stability
@@ -1266,8 +1273,9 @@ assert norm(first).data[0, 0] == norm(second).data[0, 0]
    from **another process**, about every millisecond and only while training runs, so that the sampler neither slows the training nor misses memory that exists only inside a step (D102).
 2. [`benchmarks/autograd_overhead.py`](../benchmarks/autograd_overhead.py): `chain`, `measure`.
 3. [`benchmarks/mnist_compare.py`](../benchmarks/mnist_compare.py): `batch_order`, `worker`, `check_identical`. DiffCore and torch get the same initial weights and the same batch order,
-   and the run fails if they do not. Time and memory are measured in separate runs.
-4. D30, D61 and D100-D105 in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the rules.
+   and the run fails if they do not. Each repeat has its own seed, because repeats with one seed show no variation (D108). Time and memory are measured in separate runs.
+4. [`scripts/run_final_measurements.sh`](../scripts/run_final_measurements.sh) runs everything once. It refuses to start with uncommitted changes, on a busy machine or on battery, and records the conditions.
+5. D30, D61, D100-D105, D107 and D108 in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the rules.
 
 **Worked example.** Timings differ between machines, but the **amount of work** does not. A chain of $d$ multiplications by a constant on 100 float32 values records $d$ nodes. Each one saves a
 reference to its 400-byte input, and backward releases them all. That is the overhead to look for in the timings: a fixed Python cost per node, which dominates for small arrays, and memory
@@ -1309,7 +1317,7 @@ python benchmarks/autograd_overhead.py --quick --threads 1
 python benchmarks/ops.py --quick --threads 1
 ```
 
-The measured results and their environment are reported elsewhere (see docs/BENCHMARK_RESULTS.md).
+The measured results, their environment and their limits are in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).
 
 **Exercises**
 
@@ -1339,7 +1347,8 @@ assert round(statistics.median(samples), 2) == 1.1
 - Timing the first call. It includes imports, cache misses and allocation. Warm up first.
 - Setting `OMP_NUM_THREADS` after NumPy is imported. BLAS reads it when it loads, which is why the harness re-executes itself.
 - Assuming that more threads are faster. On a 22-CPU laptop the default of 22 threads was the slowest setting for this MLP and CNN
-  ([LIMITATIONS.md](LIMITATIONS.md), D105).
+  ([LIMITATIONS.md](LIMITATIONS.md#more-blas-threads-can-make-training-slower), D105).
+- Repeating a measurement with the same seed and calling the result a spread. Before you repeat, ask what can differ between the repeats.
 - Quoting a number without its raw file and environment. In this project that is a rule violation, not a style issue.
 
 ## Debugging walkthroughs
@@ -1565,3 +1574,8 @@ separate from the tests of its ops.
 | `.grad` is `None` | `detach`, `no_grad`, NumPy in the middle of the model, or an unregistered parameter |
 | Correct in float64, wrong in float32 | cancellation or overflow: look for an unfused formula |
 | Gradcheck fails at one special point | a kink: check the documented convention, then move the test point |
+
+## Where to go next
+
+[TECHNICAL_QA.md](TECHNICAL_QA.md) covers the same ground as questions and answers, grouped by topic. Cover the answers and explain each one in your own words; where you get stuck, go back to the stage
+or the Maths section it names. Its last part tells what went wrong while DiffCore was built and how each problem was found. What DiffCore cannot do is in [LIMITATIONS.md](LIMITATIONS.md).
