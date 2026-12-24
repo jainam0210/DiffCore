@@ -1,0 +1,26 @@
+std of the ReLU output after each layer (input std is 1):
+layer         zero   too small      Xavier          He
+    1    0.000e+00   9.420e-02   5.887e-01   8.326e-01
+    2    0.000e+00   1.075e-02   4.199e-01   8.398e-01
+    3    0.000e+00   1.148e-03   2.804e-01   7.930e-01
+    4    0.000e+00   1.321e-04   2.016e-01   8.064e-01
+    5    0.000e+00   1.593e-05   1.519e-01   8.594e-01
+    6    0.000e+00   1.856e-06   1.106e-01   8.851e-01
+    7    0.000e+00   2.154e-07   8.025e-02   9.079e-01
+    8    0.000e+00   2.265e-08   5.273e-02   8.438e-01
+    9    0.000e+00   2.787e-09   4.055e-02   9.176e-01
+   10    0.000e+00   3.238e-10   2.945e-02   9.425e-01
+std of each layer's weight gradient (backward of out.sum()):
+    1    0.000e+00   1.651e-07   2.402e+00   5.435e+01
+    2    0.000e+00   7.886e-07   1.148e+01   2.597e+02
+    3    0.000e+00   1.119e-06   1.628e+01   3.684e+02
+    4    0.000e+00   1.174e-06   1.708e+01   3.864e+02
+    5    0.000e+00   1.344e-06   1.956e+01   4.425e+02
+    6    0.000e+00   1.537e-06   2.237e+01   5.062e+02
+    7    0.000e+00   1.605e-06   2.336e+01   5.286e+02
+    8    0.000e+00   1.500e-06   2.182e+01   4.938e+02
+    9    0.000e+00   1.246e-06   1.813e+01   4.101e+02
+   10    0.000e+00   9.811e-07   1.428e+01   3.231e+02
+wrote runs/init_demo/20261223T192448Z/init_activation_std.png
+copied to docs/images/init_activation_std.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/init_demo/20261223T192448Z/record.json

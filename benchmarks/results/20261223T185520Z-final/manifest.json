@@ -1,0 +1,778 @@
+{
+  "status": "complete",
+  "commit": "05318473794da64a60d45fa9e14b0ba4faa31d1a",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "cpu_count": {
+      "logical": 22,
+      "physical": 16
+    },
+    "memory_gb": 14.49,
+    "os": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "diffcore_path": "/home/jainam-modi/Desktop/Projects/DiffCore/src/diffcore",
+    "torch": "2.16.0+cpu",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    },
+    "git": {
+      "commit": "05318473794da64a60d45fa9e14b0ba4faa31d1a",
+      "dirty": false
+    }
+  },
+  "timing_constants": {
+    "WARMUP": 5,
+    "MIN_REPEAT_S": 0.05,
+    "MAX_CALLS": 1000000,
+    "RSS_INTERVAL_S": 0.001
+  },
+  "starts": [
+    {
+      "utc": "2026-12-23T18:55:21+00:00",
+      "from_step": "ops",
+      "forced": false,
+      "overridden": [],
+      "machine": {
+        "uptime": "00:25:21 up 2 min,  1 user,  load average: 0.79, 0.52, 0.21",
+        "load_average": [
+          0.77,
+          0.51,
+          0.2
+        ],
+        "cpu_governor": [
+          "powersave"
+        ],
+        "power_profile": "performance",
+        "ac_power_online": true,
+        "kernel": "7.0.0-48-generic",
+        "memory_bytes": {
+          "MemTotal": 15556411392,
+          "MemFree": 9878990848,
+          "MemAvailable": 13315735552
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "ops",
+      "command": ".venv/bin/python benchmarks/ops.py --threads both --out benchmarks/results/20261223T185520Z-final/ops",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:55:21+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 82.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 74.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 63.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 62.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 34.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 2000.127
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 88.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 95.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 80.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4630.129
+        }
+      },
+      "ended_utc": "2026-12-23T18:57:42+00:00",
+      "duration_s": 141.292,
+      "exit_code": 0
+    },
+    {
+      "name": "autograd_overhead",
+      "command": ".venv/bin/python benchmarks/autograd_overhead.py --threads both --out benchmarks/results/20261223T185520Z-final/autograd_overhead",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:57:42+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 88.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 90.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 81.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 90.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 88.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 76.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 75.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 1998.804
+        }
+      },
+      "ended_utc": "2026-12-23T18:57:52+00:00",
+      "duration_s": 9.661,
+      "exit_code": 0
+    },
+    {
+      "name": "grad_accuracy",
+      "command": ".venv/bin/python benchmarks/grad_accuracy.py --threads both --out benchmarks/results/20261223T185520Z-final/grad_accuracy",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:57:52+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 90.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 93.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 79.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 78.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4602.38
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 87.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 84.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 71.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 73.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4698.105
+        }
+      },
+      "ended_utc": "2026-12-23T18:57:55+00:00",
+      "duration_s": 2.831,
+      "exit_code": 0
+    },
+    {
+      "name": "optimizers",
+      "command": ".venv/bin/python benchmarks/optimizers.py --threads both --out benchmarks/results/20261223T185520Z-final/optimizers",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:57:55+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 87.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 91.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 80.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 79.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 33.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 2000.212
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 99.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 77.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 73.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 72.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 34.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "ended_utc": "2026-12-23T18:57:59+00:00",
+      "duration_s": 3.901,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_compare_mlp",
+      "command": ".venv/bin/python benchmarks/mnist_compare.py --model mlp --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T185520Z-final/mnist_compare_mlp",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:57:59+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 86.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 80.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 74.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 76.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 35.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 101.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 91.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 91.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4600.0
+        }
+      },
+      "ended_utc": "2026-12-23T18:59:40+00:00",
+      "duration_s": 101.301,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_compare_cnn",
+      "command": ".venv/bin/python benchmarks/mnist_compare.py --model cnn --threads both --runs 3 --epochs 5 --out benchmarks/results/20261223T185520Z-final/mnist_compare_cnn",
+      "threads": "1, default",
+      "status": "ok",
+      "started_utc": "2026-12-23T18:59:40+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 101.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 93.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 94.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4600.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 101.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 100.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 95.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 100.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 40.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4400.0
+        }
+      },
+      "ended_utc": "2026-12-23T19:23:19+00:00",
+      "duration_s": 1418.538,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_mlp",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_mlp.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:23:19+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 101.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 100.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 96.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 99.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 40.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4400.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 100.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 101.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 94.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 93.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 40.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4600.0
+        }
+      },
+      "ended_utc": "2026-12-23T19:23:26+00:00",
+      "duration_s": 6.495,
+      "exit_code": 0
+    },
+    {
+      "name": "mnist_cnn",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/mnist_cnn.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:23:26+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 100.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 102.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 93.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 94.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 40.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4599.95
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 96.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 83.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 2630.706
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:42+00:00",
+      "duration_s": 76.464,
+      "exit_code": 0
+    },
+    {
+      "name": "linear_regression",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/linear_regression.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:24:42+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 94.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 80.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 80.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4796.155
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 96.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 96.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 82.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4799.932
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:43+00:00",
+      "duration_s": 0.599,
+      "exit_code": 0
+    },
+    {
+      "name": "logistic_regression",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/logistic_regression.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:24:43+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 96.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 95.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 83.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 82.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 38.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4797.961
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 96.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 92.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 81.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 80.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:44+00:00",
+      "duration_s": 0.572,
+      "exit_code": 0
+    },
+    {
+      "name": "xor",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/xor.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:24:44+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 96.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 86.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 77.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 78.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4788.6
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 100.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 92.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 79.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 79.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:46+00:00",
+      "duration_s": 2.545,
+      "exit_code": 0
+    },
+    {
+      "name": "multiclass",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/multiclass.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:24:46+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 100.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 94.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 81.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 80.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 96.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 82.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 2002.875
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:48+00:00",
+      "duration_s": 1.304,
+      "exit_code": 0
+    },
+    {
+      "name": "init_demo",
+      "command": "env OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python examples/init_demo.py --docs",
+      "threads": "1",
+      "status": "ok",
+      "started_utc": "2026-12-23T19:24:48+00:00",
+      "cpu_start": {
+        "temperature_c": {
+          "acpitz": 98.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 95.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 81.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "cpu_end": {
+        "temperature_c": {
+          "acpitz": 90.0,
+          "INT3400 Thermal": 20.0,
+          "x86_pkg_temp": 94.0,
+          "SEN1": 0.05,
+          "SEN2": 0.05,
+          "TCPU": 81.05,
+          "SEN6": 0.05,
+          "TCPU_PCI": 81.0,
+          "SEN7": 0.05,
+          "SEN8": 0.05,
+          "iwlwifi_1": 39.0
+        },
+        "mhz": {
+          "min": 400.0,
+          "median": 400.0,
+          "max": 4800.0
+        }
+      },
+      "ended_utc": "2026-12-23T19:24:49+00:00",
+      "duration_s": 0.854,
+      "exit_code": 0
+    }
+  ],
+  "docs_images_sha256": {},
+  "raw_files_sha256": {
+    "autograd_overhead/autograd_overhead_threads-1.json": "4707252575fb49f495759a53022edd98729b26256e779d234e23088875889223",
+    "autograd_overhead/autograd_overhead_threads-default.json": "fe06e0c92aa96f35997bfb30da3e8db424957b6df08f2ba571a84c56d7de7018",
+    "autograd_overhead/output.txt": "b42743151f45588ddb748f6c022db7d697867030fe08e0b5b4de9703fd4379a3",
+    "grad_accuracy/grad_accuracy_threads-1.json": "797695e61bc87a22d75973ad41174e1e8ae4c5dc5f4b57db6dba5e5abf227312",
+    "grad_accuracy/grad_accuracy_threads-default.json": "7c44f9ffba8221f0c24d6aa0d561623ff7d1f2f1f5c5ebf3fe5928686e3875e9",
+    "grad_accuracy/output.txt": "a9c9abe253e525d12e26334ed0a880027495d7d263a1b581c690ed09becce40a",
+    "init_demo/init_activation_std.png": "c124845f5946934363ba73a4cc52551d37c785095f98a75dccffdb87e29c11b7",
+    "init_demo/output.txt": "290c112f9d0f1d99568554d320034d6b03e25a57f0219c6e69234a486653bf62",
+    "init_demo/record.json": "97bf5e69ebb61367288fa549738e76c67c46c56ebede2e740b80abf66593ff3b",
+    "linear_regression/linear_regression_loss.png": "344e964afa019629467614ae86398109d8e11ce39df4fbb1c8efa55636f1ff70",
+    "linear_regression/output.txt": "aa6b5eae9124b180e5943a01cf6b36dfbb01a8a24df88cb9ec623505b268263b",
+    "linear_regression/record.json": "123b2b03904a2571352997c93c107bd6fa1065b2dae8ec95ef62b078d9c1a661",
+    "logistic_regression/logistic_regression_boundary.png": "066200a08adf6b138034d77e3d697f3833a307d65840b3be756aa71d63849f1f",
+    "logistic_regression/output.txt": "2e89e5a8b3ca244c80b19681885a86cdff7b23961620d34384309f5ffaa988d2",
+    "logistic_regression/record.json": "58e331825f03c642dfc25a0dbd676a930ab24841922e7c90ab1ccec6724a6b20",
+    "mnist_cnn/logits.npy": "b5bee8da3516fa626535e5072e1fc1fb8f7911e3d0cf3c3db4a99137c0bdffc6",
+    "mnist_cnn/mnist_cnn_loss.png": "cb9e9105e74285cb7102a048c1b631c1be0101a8ca2b93725c08ff150c8c5443",
+    "mnist_cnn/model.npz": "fedbf52b7e99fdb7887bb084a2f7486f29385801eab373db22ac1d9eed2a9ab4",
+    "mnist_cnn/output.txt": "3c3db722c84259666fd558abaf18da4ef3873a42d525de9ff7e07ab03e01f17f",
+    "mnist_cnn/record.json": "c6b7ae38a54b1267975c8d841ee6b09e597f69be541f8eaf0dbb93f22783586d",
+    "mnist_compare_cnn/mnist_compare_threads-1.json": "48fa2187406a1be2e07c6382f42e64a7149f8116d3cca8e2d83b6c6aa51237d1",
+    "mnist_compare_cnn/mnist_compare_threads-default.json": "0b57d911eaae616677f8d3386f9e19489a7311545020c1dee6850910e0a83056",
+    "mnist_compare_cnn/output.txt": "9da5a9d8bd4ce437952a6c325ebfcb773a5b7603adb45ff0201ab127abbf144c",
+    "mnist_compare_mlp/mnist_compare_threads-1.json": "3c57179925924a651aeeafe6c2dff4dfee75d596badee73a5c48372ff8c7bb94",
+    "mnist_compare_mlp/mnist_compare_threads-default.json": "8b0abc1272e7fc2ffe32d64f4d71a836bb2f80eed926004903d0bdc0b15f7280",
+    "mnist_compare_mlp/output.txt": "1d2fdbb67770fdcde27fde8b4f40bd398bb69a1abb9b3e1e666473c10bbe2e2c",
+    "mnist_mlp/logits.npy": "ae3c748280a872c18dcdcbcc2e9ceebd3b249b6feb5de46d01e55ba07b2f104a",
+    "mnist_mlp/mnist_mlp_loss.png": "81462c4ee087e0afba962cc3513eba9d70babbe9c9234ec87fb6fb0de1aa2206",
+    "mnist_mlp/mnist_mlp_predictions.png": "a98b6eb148daf0fa7269fd8524ca1abe37989e458e8f8dfc7b3b222a52f8bf2b",
+    "mnist_mlp/model.npz": "4ec2605df97d46fef1d5df77277721f06af395418ea362c48ba7fec4178f56f4",
+    "mnist_mlp/output.txt": "226c320a98064629e92fd739ba53802b9a8d5c7dd7aa71e4d0348c413974b35c",
+    "mnist_mlp/record.json": "bf47c7e875767f1ae285270107bf169fac967e0d6fee43d7210e135492965dee",
+    "multiclass/multiclass_confusion.png": "b9d362b2a02882e33c297eb27437d020e5193d29213185596ab51242bbe186d6",
+    "multiclass/multiclass_loss.png": "c6f11e79b3fadf11ab5d8865d514c2f194e24bf414702c3f50d6f2f61c18009f",
+    "multiclass/multiclass_regions.png": "5bff46b336e80914c8129d6450ed683a7376282ab42e5d82f05ee215b65bef87",
+    "multiclass/output.txt": "7651eca3d3b3ed748b9d96a3a0b3f86d27b1061e771685f44f1c6835e1693123",
+    "multiclass/record.json": "1e9bb60789aec7d7f81e09cadbc07d48dc6db037f8e6da51c87ced6667ace91b",
+    "ops/ops_threads-1.json": "2fa7b67f7fa6aff40c30a798c6004cf9b227bf9cc882d828adc9e5c084bdf9f3",
+    "ops/ops_threads-default.json": "212ad72449fa37e3fcea19b0580cf449ad7d39cd068efae1e49455b4857671b1",
+    "ops/output.txt": "9b42fd3b2404a5d758fa79528e9a2f7ceeb4409901d0f64b13f2d598c14bebe4",
+    "optimizers/optimizers_threads-1.json": "d32454e1147f952ed1df7867a4cb81863f0a8c9d91ee4d7937a781eccea003ad",
+    "optimizers/optimizers_threads-default.json": "1955d653b94b4b8cca0edc4cd379844be83ce0fb5b22f6e36d73ee67c5e78548",
+    "optimizers/output.txt": "50d91f79bbbb5a0467de05f5600665cf07d81147d504d4bd75b20b8b395c25b9",
+    "xor/output.txt": "b7f6620944fdb1c805a23ac94af0935083018992c4cdac8462080a43c6b8b9b8",
+    "xor/record.json": "98851c828e0b2b04c97ee3074129238af8384a4b277433f79e943df3fafc12de",
+    "xor/xor_boundaries.png": "0b084eb7c087bbd823bce06c9ea4a49d29b6f1cd789dd2600c5be007533ec4ad"
+  }
+}

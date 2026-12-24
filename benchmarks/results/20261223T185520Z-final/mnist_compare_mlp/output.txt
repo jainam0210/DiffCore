@@ -1,0 +1,29 @@
+== mnist_compare: threads=1
+timing run 0 (seed 0) diffcore: 0.58 s/epoch, final train loss 0.0596, test acc 0.9721
+timing run 0 (seed 0)    torch: 0.44 s/epoch, final train loss 0.0596, test acc 0.9718
+timing run 1 (seed 1) diffcore: 0.57 s/epoch, final train loss 0.0551, test acc 0.9750
+timing run 1 (seed 1)    torch: 0.43 s/epoch, final train loss 0.0551, test acc 0.9759
+timing run 2 (seed 2) diffcore: 0.58 s/epoch, final train loss 0.0572, test acc 0.9750
+timing run 2 (seed 2)    torch: 0.43 s/epoch, final train loss 0.0572, test acc 0.9759
+memory run 0 (seed 0) diffcore: RSS 247 MiB before training, sampled maximum 248 MiB (2693 samples)
+memory run 0 (seed 0)    torch: RSS 531 MiB before training, sampled maximum 542 MiB (2009 samples)
+memory run 1 (seed 1) diffcore: RSS 248 MiB before training, sampled maximum 248 MiB (2723 samples)
+memory run 1 (seed 1)    torch: RSS 531 MiB before training, sampled maximum 542 MiB (1983 samples)
+memory run 2 (seed 2) diffcore: RSS 247 MiB before training, sampled maximum 248 MiB (2761 samples)
+memory run 2 (seed 2)    torch: RSS 531 MiB before training, sampled maximum 542 MiB (2043 samples)
+wrote benchmarks/results/20261223T185520Z-final/mnist_compare_mlp/mnist_compare_threads-1.json
+== mnist_compare: threads=default
+timing run 0 (seed 0) diffcore: 0.68 s/epoch, final train loss 0.0596, test acc 0.9712
+timing run 0 (seed 0)    torch: 0.52 s/epoch, final train loss 0.0592, test acc 0.9720
+timing run 1 (seed 1) diffcore: 0.74 s/epoch, final train loss 0.0547, test acc 0.9740
+timing run 1 (seed 1)    torch: 0.71 s/epoch, final train loss 0.0555, test acc 0.9747
+timing run 2 (seed 2) diffcore: 0.78 s/epoch, final train loss 0.0565, test acc 0.9768
+timing run 2 (seed 2)    torch: 0.48 s/epoch, final train loss 0.0567, test acc 0.9761
+memory run 0 (seed 0) diffcore: RSS 248 MiB before training, sampled maximum 250 MiB (3710 samples)
+memory run 0 (seed 0)    torch: RSS 531 MiB before training, sampled maximum 544 MiB (2147 samples)
+memory run 1 (seed 1) diffcore: RSS 248 MiB before training, sampled maximum 250 MiB (3773 samples)
+memory run 1 (seed 1)    torch: RSS 531 MiB before training, sampled maximum 544 MiB (2160 samples)
+memory run 2 (seed 2) diffcore: RSS 248 MiB before training, sampled maximum 250 MiB (3926 samples)
+memory run 2 (seed 2)    torch: RSS 531 MiB before training, sampled maximum 544 MiB (3879 samples)
+wrote benchmarks/results/20261223T185520Z-final/mnist_compare_mlp/mnist_compare_threads-default.json
+results in benchmarks/results/20261223T185520Z-final/mnist_compare_mlp

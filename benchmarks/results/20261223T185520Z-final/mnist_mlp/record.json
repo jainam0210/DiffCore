@@ -1,0 +1,145 @@
+{
+  "created_utc": "2026-12-23T19:23:26+00:00",
+  "seed": 0,
+  "hyperparameters": {
+    "lr": 0.001,
+    "epochs": 7,
+    "batch_size": 128,
+    "optimizer": "Adam",
+    "loss": "CrossEntropyLoss",
+    "limit": null
+  },
+  "init_scheme": "torch default U(-1/sqrt(in), 1/sqrt(in))",
+  "model": "Sequential(\n  (0): Linear(in_features=784, out_features=128, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=128, out_features=64, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=64, out_features=10, bias=True)\n)",
+  "num_parameters": 109386,
+  "history": {
+    "train_loss": [
+      0.3454512401353229,
+      0.1393120610312982,
+      0.095875380451029,
+      0.07509979166009209,
+      0.05961716454083269,
+      0.04797464652494951,
+      0.038028870645978236
+    ],
+    "val_loss": [
+      0.13991051018238068,
+      0.122622649371624,
+      0.09679355397820473,
+      0.09231112822890282,
+      0.0853425994515419,
+      0.09204709976911545,
+      0.08461042121052742
+    ],
+    "metrics": {
+      "val_accuracy": [
+        0.9634,
+        0.9648,
+        0.9744,
+        0.9738,
+        0.9744,
+        0.9748,
+        0.9778
+      ]
+    },
+    "epoch_time": [
+      0.7131543010000314,
+      0.7093945940000594,
+      0.7260976000000028,
+      0.7163218610000968,
+      0.7069265509999241,
+      0.7012116949999836,
+      0.7005314020000242
+    ]
+  },
+  "environment": {
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    }
+  },
+  "extra": {
+    "data": "MNIST",
+    "limit": null,
+    "val_accuracy": 0.9778,
+    "mean_epoch_time_s": 0.7105197148571604,
+    "total_time_s": 5.077747689000034,
+    "num_parameters": 109386,
+    "test_accuracy": 0.9791,
+    "identical_predictions_after_load": true,
+    "logits_split": "test",
+    "single_predictions": [
+      {
+        "index": 0,
+        "label": 7,
+        "pred": 7,
+        "prob": 0.9994159936904907
+      },
+      {
+        "index": 1,
+        "label": 2,
+        "pred": 2,
+        "prob": 0.9997093081474304
+      },
+      {
+        "index": 2,
+        "label": 1,
+        "pred": 1,
+        "prob": 0.9994868040084839
+      },
+      {
+        "index": 3,
+        "label": 0,
+        "pred": 0,
+        "prob": 0.9996552467346191
+      },
+      {
+        "index": 4,
+        "label": 4,
+        "pred": 4,
+        "prob": 0.9999884366989136
+      },
+      {
+        "index": 5,
+        "label": 1,
+        "pred": 1,
+        "prob": 0.9997074007987976
+      },
+      {
+        "index": 6,
+        "label": 4,
+        "pred": 4,
+        "prob": 0.999927282333374
+      },
+      {
+        "index": 7,
+        "label": 9,
+        "pred": 9,
+        "prob": 0.9983447790145874
+      }
+    ]
+  }
+}

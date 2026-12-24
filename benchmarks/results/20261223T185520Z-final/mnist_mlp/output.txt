@@ -1,0 +1,23 @@
+MNIST: train (55000, 784), val (5000, 784)
+epoch 1/7: train_loss 0.3455, val_loss 0.1399, val_accuracy 0.9634 (0.71s)
+epoch 2/7: train_loss 0.1393, val_loss 0.1226, val_accuracy 0.9648 (0.71s)
+epoch 3/7: train_loss 0.0959, val_loss 0.0968, val_accuracy 0.9744 (0.73s)
+epoch 4/7: train_loss 0.0751, val_loss 0.0923, val_accuracy 0.9738 (0.72s)
+epoch 5/7: train_loss 0.0596, val_loss 0.0853, val_accuracy 0.9744 (0.71s)
+epoch 6/7: train_loss 0.0480, val_loss 0.0920, val_accuracy 0.9748 (0.70s)
+epoch 7/7: train_loss 0.0380, val_loss 0.0846, val_accuracy 0.9778 (0.70s)
+test accuracy (evaluated once): 0.9791
+saved /home/jainam-modi/Desktop/Projects/DiffCore/runs/mnist_mlp/20261223T192325Z/model.npz; reloaded model gives identical test logits: True
+test image 0: predicted 7 (p = 0.999), label 7
+test image 1: predicted 2 (p = 1.000), label 2
+test image 2: predicted 1 (p = 0.999), label 1
+test image 3: predicted 0 (p = 1.000), label 0
+test image 4: predicted 4 (p = 1.000), label 4
+test image 5: predicted 1 (p = 1.000), label 1
+test image 6: predicted 4 (p = 1.000), label 4
+test image 7: predicted 9 (p = 0.998), label 9
+wrote runs/mnist_mlp/20261223T192325Z/mnist_mlp_loss.png
+copied to docs/images/mnist_mlp_loss.png
+wrote runs/mnist_mlp/20261223T192325Z/mnist_mlp_predictions.png
+copied to docs/images/mnist_mlp_predictions.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/mnist_mlp/20261223T192325Z/record.json

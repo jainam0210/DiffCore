@@ -1,0 +1,29 @@
+== optimizers: threads=1
+        quadratic          SGD: final loss 3.234e-05, steps to 0.0001: 263, 0.021s
+        quadratic SGD+momentum: final loss 7.609e-12, steps to 0.0001: 132, 0.022s
+        quadratic         Adam: final loss 5.137e-12, steps to 0.0001: 158, 0.023s
+        quadratic        AdamW: final loss 1.920e-03, steps to 0.0001: None, 0.023s
+linear_regression          SGD: final loss 9.830e-03, steps to 0.0103: 26, 0.031s
+linear_regression SGD+momentum: final loss 9.830e-03, steps to 0.0103: 69, 0.032s
+linear_regression         Adam: final loss 9.830e-03, steps to 0.0103: 95, 0.035s
+linear_regression        AdamW: final loss 1.026e-02, steps to 0.0103: 268, 0.036s
+          xor_mlp          SGD: final loss 5.543e-03, steps to 0.05: 219, 0.163s
+          xor_mlp SGD+momentum: final loss 2.600e-03, steps to 0.05: 125, 0.170s
+          xor_mlp         Adam: final loss 4.253e-04, steps to 0.05: 68, 0.187s
+          xor_mlp        AdamW: final loss 1.244e-03, steps to 0.05: 68, 0.190s
+wrote benchmarks/results/20261223T185520Z-final/optimizers/optimizers_threads-1.json
+== optimizers: threads=default
+        quadratic          SGD: final loss 3.234e-05, steps to 0.0001: 263, 0.021s
+        quadratic SGD+momentum: final loss 7.609e-12, steps to 0.0001: 132, 0.022s
+        quadratic         Adam: final loss 5.137e-12, steps to 0.0001: 158, 0.023s
+        quadratic        AdamW: final loss 1.920e-03, steps to 0.0001: None, 0.023s
+linear_regression          SGD: final loss 9.830e-03, steps to 0.0103: 26, 0.031s
+linear_regression SGD+momentum: final loss 9.830e-03, steps to 0.0103: 69, 0.032s
+linear_regression         Adam: final loss 9.830e-03, steps to 0.0103: 95, 0.035s
+linear_regression        AdamW: final loss 1.026e-02, steps to 0.0103: 268, 0.035s
+          xor_mlp          SGD: final loss 5.543e-03, steps to 0.05: 219, 0.164s
+          xor_mlp SGD+momentum: final loss 2.600e-03, steps to 0.05: 125, 0.169s
+          xor_mlp         Adam: final loss 4.253e-04, steps to 0.05: 68, 0.186s
+          xor_mlp        AdamW: final loss 1.244e-03, steps to 0.05: 68, 0.188s
+wrote benchmarks/results/20261223T185520Z-final/optimizers/optimizers_threads-default.json
+results in benchmarks/results/20261223T185520Z-final/optimizers

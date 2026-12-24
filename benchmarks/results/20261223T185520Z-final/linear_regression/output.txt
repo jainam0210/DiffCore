@@ -1,0 +1,5 @@
+   by hand: w = [3.0036, -2.0047], b = 0.5053 (truth [3, -2], 0.5; max error 0.0053: PASS at 0.05); val MSE 0.01038
+nn + optim: w = [3.0036, -2.0047], b = 0.5053 (truth [3, -2], 0.5; max error 0.0053: PASS at 0.05); val MSE 0.01038
+wrote runs/linear_regression/20261223T192442Z/linear_regression_loss.png
+copied to docs/images/linear_regression_loss.png
+run record: /home/jainam-modi/Desktop/Projects/DiffCore/runs/linear_regression/20261223T192442Z/record.json

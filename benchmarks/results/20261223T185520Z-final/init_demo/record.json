@@ -1,0 +1,161 @@
+{
+  "created_utc": "2026-12-23T19:24:48+00:00",
+  "seed": 0,
+  "hyperparameters": {
+    "depth": 10,
+    "width": 256,
+    "batch": 512,
+    "bias": 0.0
+  },
+  "init_scheme": "four schemes compared, see extra.schemes",
+  "model": "Sequential(\n  (0): Linear(in_features=256, out_features=256, bias=True)\n  (1): ReLU()\n  (2): Linear(in_features=256, out_features=256, bias=True)\n  (3): ReLU()\n  (4): Linear(in_features=256, out_features=256, bias=True)\n  (5): ReLU()\n  (6): Linear(in_features=256, out_features=256, bias=True)\n  (7): ReLU()\n  (8): Linear(in_features=256, out_features=256, bias=True)\n  (9): ReLU()\n  (10): Linear(in_features=256, out_features=256, bias=True)\n  (11): ReLU()\n  (12): Linear(in_features=256, out_features=256, bias=True)\n  (13): ReLU()\n  (14): Linear(in_features=256, out_features=256, bias=True)\n  (15): ReLU()\n  (16): Linear(in_features=256, out_features=256, bias=True)\n  (17): ReLU()\n  (18): Linear(in_features=256, out_features=256, bias=True)\n  (19): ReLU()\n)",
+  "num_parameters": 657920,
+  "history": null,
+  "environment": {
+    "python": "3.14.4",
+    "numpy": "2.5.5",
+    "diffcore": "0.1.0",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "cpu": "Intel(R) Core(TM) Ultra 7 155H",
+    "blas": {
+      "blas": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      },
+      "lapack": {
+        "name": "scipy-openblas",
+        "found": true,
+        "version": "0.3.34.237.2",
+        "detection method": "pkgconfig",
+        "include directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/include",
+        "lib directory": "/opt/_internal/cpython-3.14.10/lib/python3.14/site-packages/scipy_openblas64/lib",
+        "openblas configuration": "OpenBLAS 0.3.34.237.2  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=64",
+        "pc file directory": "/project/.openblas"
+      }
+    }
+  },
+  "extra": {
+    "schemes": {
+      "zero": "nn.init.zeros_",
+      "too small": "nn.init.normal_(std=0.01)",
+      "Xavier": "nn.init.xavier_normal_(gain=1)",
+      "He": "nn.init.kaiming_normal_(nonlinearity='relu', mode='fan_in')"
+    },
+    "results": {
+      "zero": {
+        "input_std": 0.9976935982704163,
+        "activation_std": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "weight_grad_std": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "too small": {
+        "input_std": 1.0014649629592896,
+        "activation_std": [
+          0.09419883042573929,
+          0.010749789886176586,
+          0.0011483979178592563,
+          0.00013212382327765226,
+          1.5929592336760834e-05,
+          1.8562777768238448e-06,
+          2.154200302584286e-07,
+          2.2649395248208748e-08,
+          2.7867554930338656e-09,
+          3.238464774124594e-10
+        ],
+        "weight_grad_std": [
+          1.6506851352460217e-07,
+          7.885985837674525e-07,
+          1.1188767530256882e-06,
+          1.17365470941877e-06,
+          1.3438384485198185e-06,
+          1.5374282611446688e-06,
+          1.6054320894909324e-06,
+          1.4995531500971993e-06,
+          1.2455712976588984e-06,
+          9.811294603423448e-07
+        ]
+      },
+      "Xavier": {
+        "input_std": 1.0014649629592896,
+        "activation_std": [
+          0.5887426733970642,
+          0.4199136793613434,
+          0.2803705632686615,
+          0.201604962348938,
+          0.15191642940044403,
+          0.11064277589321136,
+          0.08025021851062775,
+          0.05273473262786865,
+          0.04055263474583626,
+          0.029453665018081665
+        ],
+        "weight_grad_std": [
+          2.402062177658081,
+          11.475530624389648,
+          16.281675338745117,
+          17.078760147094727,
+          19.55521011352539,
+          22.37232208251953,
+          23.361757278442383,
+          21.82099151611328,
+          18.125179290771484,
+          14.27709674835205
+        ]
+      },
+      "He": {
+        "input_std": 1.0014649629592896,
+        "activation_std": [
+          0.8326078653335571,
+          0.8398273587226868,
+          0.7930077314376831,
+          0.806419849395752,
+          0.8593690991401672,
+          0.8851422071456909,
+          0.9079275131225586,
+          0.8437557220458984,
+          0.9176013469696045,
+          0.9425172805786133
+        ],
+        "weight_grad_std": [
+          54.35246658325195,
+          259.66162109375,
+          368.4122619628906,
+          386.4482116699219,
+          442.48388671875,
+          506.2278747558594,
+          528.6162109375,
+          493.752685546875,
+          410.1260070800781,
+          323.0538024902344
+        ]
+      }
+    }
+  }
+}

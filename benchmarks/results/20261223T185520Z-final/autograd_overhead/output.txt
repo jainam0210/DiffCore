@@ -1,0 +1,29 @@
+== autograd_overhead: threads=1
+    depth       10: nodes     10, build    0.025 ms, backward    0.027 ms, numpy    0.005 ms, peak      10280 B
+    depth      100: nodes    100, build    0.256 ms, backward    0.237 ms, numpy    0.050 ms, peak      92504 B
+    depth     1000: nodes   1000, build    2.555 ms, backward    2.343 ms, numpy    0.481 ms, peak    1110888 B
+    depth    10000: nodes  10000, build   26.773 ms, backward   24.051 ms, numpy    4.722 ms, peak   13428168 B
+     size        1: nodes    100, build    0.265 ms, backward    0.251 ms, numpy    0.048 ms, peak      52112 B
+     size      100: nodes    100, build    0.252 ms, backward    0.242 ms, numpy    0.049 ms, peak      92504 B
+     size    10000: nodes    100, build    0.375 ms, backward    0.339 ms, numpy    0.122 ms, peak    4159544 B
+     size  1000000: nodes    100, build   99.206 ms, backward   15.744 ms, numpy   14.365 ms, peak  412039544 B
+branching        1: nodes     20, build    0.051 ms, backward    0.050 ms, numpy    0.011 ms, peak      20344 B
+branching        2: nodes     60, build    0.161 ms, backward    0.167 ms, numpy    0.027 ms, peak      52632 B
+branching        4: nodes    140, build    0.364 ms, backward    0.375 ms, numpy    0.056 ms, peak     124120 B
+branching        8: nodes    300, build    0.776 ms, backward    0.785 ms, numpy    0.115 ms, peak     254712 B
+wrote benchmarks/results/20261223T185520Z-final/autograd_overhead/autograd_overhead_threads-1.json
+== autograd_overhead: threads=default
+    depth       10: nodes     10, build    0.030 ms, backward    0.030 ms, numpy    0.005 ms, peak      10280 B
+    depth      100: nodes    100, build    0.251 ms, backward    0.235 ms, numpy    0.048 ms, peak      92504 B
+    depth     1000: nodes   1000, build    2.544 ms, backward    2.348 ms, numpy    0.476 ms, peak    1110888 B
+    depth    10000: nodes  10000, build   26.750 ms, backward   23.870 ms, numpy    4.588 ms, peak   13428168 B
+     size        1: nodes    100, build    0.256 ms, backward    0.246 ms, numpy    0.046 ms, peak      52112 B
+     size      100: nodes    100, build    0.250 ms, backward    0.234 ms, numpy    0.048 ms, peak      92504 B
+     size    10000: nodes    100, build    0.373 ms, backward    0.332 ms, numpy    0.137 ms, peak    4159544 B
+     size  1000000: nodes    100, build   99.215 ms, backward   15.624 ms, numpy   13.918 ms, peak  412039544 B
+branching        1: nodes     20, build    0.050 ms, backward    0.049 ms, numpy    0.010 ms, peak      20344 B
+branching        2: nodes     60, build    0.160 ms, backward    0.169 ms, numpy    0.027 ms, peak      52632 B
+branching        4: nodes    140, build    0.362 ms, backward    0.379 ms, numpy    0.056 ms, peak     124120 B
+branching        8: nodes    300, build    0.785 ms, backward    0.776 ms, numpy    0.114 ms, peak     254712 B
+wrote benchmarks/results/20261223T185520Z-final/autograd_overhead/autograd_overhead_threads-default.json
+results in benchmarks/results/20261223T185520Z-final/autograd_overhead

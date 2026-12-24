@@ -1,0 +1,41 @@
+== ops: threads=1
+          add           small: numpy       0.8us  dc_no_grad       3.7us  dc_forward_backward       8.4us  torch_forward_backward      16.8us
+          add           large: numpy     215.1us  dc_no_grad     299.4us  dc_forward_backward    1169.1us  torch_forward_backward     725.1us
+          mul           small: numpy       0.9us  dc_no_grad       3.2us  dc_forward_backward      11.5us  torch_forward_backward      18.3us
+          mul           large: numpy     216.4us  dc_no_grad     303.7us  dc_forward_backward    4179.5us  torch_forward_backward     828.9us
+broadcast_add           small: numpy       1.4us  dc_no_grad       4.5us  dc_forward_backward      11.2us  torch_forward_backward      20.0us
+broadcast_add           large: numpy     240.3us  dc_no_grad     322.7us  dc_forward_backward     879.0us  torch_forward_backward     487.5us
+       matmul              64: numpy       5.8us  dc_no_grad       9.7us  dc_forward_backward      30.9us  torch_forward_backward      35.4us
+       matmul             256: numpy     284.1us  dc_no_grad     277.7us  dc_forward_backward     857.2us  torch_forward_backward     823.7us
+       matmul            1024: numpy   16773.0us  dc_no_grad   16865.6us  dc_forward_backward   55257.3us  torch_forward_backward   50576.6us
+       matmul  batched_32x128: numpy    1210.6us  dc_no_grad    1212.7us  dc_forward_backward    3976.8us  torch_forward_backward    3544.9us
+          sum           small: numpy       1.9us  dc_no_grad       6.5us  dc_forward_backward      14.1us  torch_forward_backward      18.6us
+          sum           large: numpy     159.8us  dc_no_grad     166.5us  dc_forward_backward     279.2us  torch_forward_backward     180.8us
+         mean           small: numpy       3.6us  dc_no_grad       8.6us  dc_forward_backward      22.3us  torch_forward_backward      23.6us
+         mean           large: numpy     168.0us  dc_no_grad     172.1us  dc_forward_backward     737.6us  torch_forward_backward     182.0us
+         relu           small: numpy       1.3us  dc_no_grad       3.7us  dc_forward_backward      11.9us  torch_forward_backward      15.6us
+         relu           large: numpy     190.6us  dc_no_grad     595.6us  dc_forward_backward    4692.8us  torch_forward_backward     489.8us
+      softmax           small: numpy      11.9us  dc_no_grad      17.8us  dc_forward_backward      27.7us  torch_forward_backward      18.3us
+      softmax           large: numpy    2909.9us  dc_no_grad    3735.2us  dc_forward_backward    5504.2us  torch_forward_backward    1025.5us
+wrote benchmarks/results/20261223T185520Z-final/ops/ops_threads-1.json
+== ops: threads=default
+          add           small: numpy       0.9us  dc_no_grad       3.9us  dc_forward_backward       8.9us  torch_forward_backward      17.5us
+          add           large: numpy     211.5us  dc_no_grad     305.9us  dc_forward_backward    1206.4us  torch_forward_backward     217.5us
+          mul           small: numpy       0.6us  dc_no_grad       3.7us  dc_forward_backward      12.1us  torch_forward_backward      19.1us
+          mul           large: numpy     218.1us  dc_no_grad     289.5us  dc_forward_backward    4256.0us  torch_forward_backward     274.9us
+broadcast_add           small: numpy       1.5us  dc_no_grad       4.7us  dc_forward_backward      11.7us  torch_forward_backward      20.9us
+broadcast_add           large: numpy     248.4us  dc_no_grad     291.6us  dc_forward_backward     910.9us  torch_forward_backward     452.6us
+       matmul              64: numpy       6.1us  dc_no_grad       9.9us  dc_forward_backward      32.2us  torch_forward_backward      40.1us
+       matmul             256: numpy     119.3us  dc_no_grad     121.0us  dc_forward_backward     426.5us  torch_forward_backward     279.9us
+       matmul            1024: numpy    4006.6us  dc_no_grad    3924.9us  dc_forward_backward   17087.3us  torch_forward_backward   19729.9us
+       matmul  batched_32x128: numpy     648.3us  dc_no_grad     661.2us  dc_forward_backward    2599.6us  torch_forward_backward    1383.0us
+          sum           small: numpy       2.3us  dc_no_grad       7.6us  dc_forward_backward      16.2us  torch_forward_backward      20.4us
+          sum           large: numpy     178.9us  dc_no_grad     186.7us  dc_forward_backward     297.9us  torch_forward_backward      68.3us
+         mean           small: numpy       4.0us  dc_no_grad       9.3us  dc_forward_backward      23.7us  torch_forward_backward      24.7us
+         mean           large: numpy     174.0us  dc_no_grad     179.8us  dc_forward_backward     748.8us  torch_forward_backward      70.2us
+         relu           small: numpy       1.3us  dc_no_grad       3.8us  dc_forward_backward      12.5us  torch_forward_backward      16.0us
+         relu           large: numpy     197.1us  dc_no_grad     698.4us  dc_forward_backward    4729.5us  torch_forward_backward     145.4us
+      softmax           small: numpy      12.4us  dc_no_grad      18.1us  dc_forward_backward      28.9us  torch_forward_backward      26.0us
+      softmax           large: numpy    3268.3us  dc_no_grad    3736.9us  dc_forward_backward    5594.4us  torch_forward_backward     339.2us
+wrote benchmarks/results/20261223T185520Z-final/ops/ops_threads-default.json
+results in benchmarks/results/20261223T185520Z-final/ops
