@@ -5,20 +5,38 @@ build-backend = "hatchling.build"
 [project]
 name = "diffcore"
 dynamic = ["version"]
-description = "Educational CPU-only deep learning framework with reverse-mode autodiff, built on NumPy."
+description = "Educational CPU-only deep learning framework with reverse-mode autodiff, written from scratch on NumPy."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Jainam" }]
-keywords = ["autograd", "deep-learning", "education", "numpy"]
+keywords = [
+    "autograd",
+    "automatic-differentiation",
+    "backpropagation",
+    "deep-learning",
+    "education",
+    "neural-networks",
+    "numpy",
+]
 classifiers = [
-    "Programming Language :: Python :: 3",
-    "Operating System :: OS Independent",
     "Intended Audience :: Education",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    # Only the versions that CI tests (D32).
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Education",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = ["numpy>=2.0"]
+
+[project.urls]
+Homepage = "https://github.com/jainam0210/DiffCore"
+Documentation = "https://github.com/jainam0210/DiffCore/tree/main/docs"
+Issues = "https://github.com/jainam0210/DiffCore/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov", "hypothesis", "ruff"]
